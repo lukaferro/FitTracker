@@ -42,3 +42,6 @@ __screenshots__/
 # System files
 .DS_Store
 Thumbs.db
+istruzioni_per_agenti_ai_di_sviluppo.md
+piano_di_progetto_e_architettura.md
+system_prompt_e_schema_ai_coach.md
