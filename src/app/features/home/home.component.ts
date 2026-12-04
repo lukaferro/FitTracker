@@ -9,106 +9,163 @@ import { Router } from '@angular/router';
 import { SPLIT_META, SplitType, WorkoutWithExercises } from '../../core/models';
 import { WorkoutService } from '../../core/services/workout.service';
 
+const RING_RADIUS = 24;
+const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
+const WEEKLY_SESSION_TARGET = 3;
+
 @Component({
   selector: 'app-home',
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="flex min-h-dvh flex-col px-4 pt-5 pb-10">
-      <!-- Top Header -->
+    <div class="relative flex min-h-dvh flex-col px-4 pt-5 pb-12">
+      <!-- Living Aurora Spectrum Background -->
+      <div
+        aria-hidden="true"
+        class="aurora-layer pointer-events-none fixed inset-0 -z-10 overflow-hidden"
+      >
+        <div
+          class="blob-1 absolute -top-28 -left-24 h-96 w-96 rounded-full bg-violet-600/24 blur-[120px]"
+        ></div>
+        <div
+          class="blob-2 absolute top-1/4 -right-24 h-96 w-96 rounded-full bg-cyan-500/22 blur-[125px]"
+        ></div>
+        <div
+          class="blob-3 absolute -bottom-28 left-1/6 h-88 w-88 rounded-full bg-blue-600/22 blur-[120px]"
+        ></div>
+        <div
+          class="blob-1 absolute bottom-1/3 right-1/4 h-72 w-72 rounded-full bg-amber-500/14 blur-[110px]"
+        ></div>
+      </div>
+
+      <!-- Cyber-OS Header -->
       <header class="mb-6 flex items-center justify-between gap-3">
-        <div>
-          <div class="flex items-center gap-2">
+        <div class="flex items-center gap-3">
+          <div
+            class="glass-pill relative flex h-10 w-10 items-center justify-center overflow-hidden rounded-2xl border-cyan-400/30"
+          >
             <div
-              class="flex h-9 w-9 items-center justify-center rounded-xl bg-[#1A1D24] border border-white/10 shadow-sm"
+              aria-hidden="true"
+              class="hud-scanlines pointer-events-none absolute inset-0"
+            ></div>
+            <svg
+              class="relative h-5 w-5 text-cyan-300 drop-shadow-[0_0_10px_rgba(6,182,212,0.85)]"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2.2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
             >
-              <svg
-                class="h-5 w-5 text-amber-400"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2.2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              >
-                <path d="M6.5 6.5h11" />
-                <path d="M6.5 17.5h11" />
-                <path d="M4 10v4" />
-                <path d="M8 7v10" />
-                <path d="M16 7v10" />
-                <path d="M20 10v4" />
-              </svg>
-            </div>
-            <div>
-              <h1 class="text-lg font-bold tracking-tight text-white">
-                FitTracker <span class="text-amber-400">AI</span>
+              <path d="M6.5 6.5h11" />
+              <path d="M6.5 17.5h11" />
+              <path d="M4 10v4" />
+              <path d="M8 7v10" />
+              <path d="M16 7v10" />
+              <path d="M20 10v4" />
+            </svg>
+          </div>
+          <div>
+            <div class="flex items-center gap-1.5">
+              <h1 class="text-lg font-black tracking-tight text-white">
+                FITTRACKER
               </h1>
-              <p class="text-xs text-zinc-400">Rotazione Fluida · FitActive</p>
+              <span
+                class="rounded bg-cyan-500/15 px-1.5 py-0.5 font-mono text-[10px] font-bold tracking-wider text-cyan-300 border border-cyan-400/30"
+              >
+                // OS
+              </span>
             </div>
+            <p
+              class="font-mono text-[10px] font-semibold uppercase tracking-widest text-zinc-400"
+            >
+              HUD · Rotazione Fluida
+            </p>
           </div>
         </div>
 
         <div class="flex items-center gap-2">
-          <!-- Sync / Online Status Pill -->
           @if (!workoutService.isOnline() || workoutService.pendingSyncCount() > 0) {
             <span
-              class="inline-flex items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-[11px] font-medium text-amber-300 tabular-nums"
+              class="glass-pill inline-flex items-center gap-1.5 rounded-full border-amber-400/40 px-2.5 py-1.5 font-mono text-[10px] font-bold uppercase tracking-wider text-amber-300 tabular-nums"
             >
-              <span class="h-1.5 w-1.5 rounded-full bg-amber-400 animate-pulse"></span>
+              <span
+                class="h-1.5 w-1.5 rounded-full bg-amber-400 animate-pulse shadow-[0_0_8px_#F59E0B]"
+              ></span>
               @if (!workoutService.isOnline()) {
-                Offline
+                OFFLINE
               } @else {
-                Sync ({{ workoutService.pendingSyncCount() }})
+                SYNC {{ workoutService.pendingSyncCount() }}
               }
             </span>
+          } @else {
+            <span
+              class="glass-pill inline-flex items-center gap-1.5 rounded-full border-emerald-400/30 px-3 py-1.5 font-mono text-[10px] font-bold uppercase tracking-wider text-emerald-300"
+            >
+              <span
+                class="h-1.5 w-1.5 rounded-full bg-emerald-400 shadow-[0_0_8px_#10B981]"
+              ></span>
+              ONLINE
+            </span>
           }
-
-          <!-- Weekly Frequency Pill -->
-          <div
-            class="flex items-center gap-1.5 rounded-full border border-white/10 bg-[#1A1D24] px-3 py-1.5 text-xs font-medium text-zinc-200 tabular-nums"
-          >
-            <span class="h-2 w-2 rounded-full bg-emerald-400"></span>
-            <span>{{ workoutService.sessionsLast7Days() }} sedute · 7gg</span>
-          </div>
         </div>
       </header>
 
-      <!-- Active Session Resume Banner -->
+      <!-- Active Mission Resume Banner -->
       @if (activeWorkout(); as inProgress) {
         <section
           [attr.data-split]="inProgress.split_type"
-          class="mb-6 rounded-2xl border p-4 shadow-lg accent-transition"
+          class="hud-card spring-interact mb-5 overflow-hidden rounded-3xl p-4"
           style="
-            background: linear-gradient(135deg, var(--accent-soft), #1A1D24 70%);
             border-color: var(--accent-border);
+            box-shadow:
+              inset 0 1px 0 0 rgba(255, 255, 255, 0.2),
+              0 14px 36px -12px var(--accent-glow);
           "
         >
-          <div class="flex items-center justify-between gap-3">
+          <div
+            aria-hidden="true"
+            class="glass-spotlight pointer-events-none absolute inset-0"
+          ></div>
+          <div
+            aria-hidden="true"
+            class="hud-scanlines pointer-events-none absolute inset-0 opacity-60"
+          ></div>
+
+          <div class="relative flex items-center justify-between gap-3">
             <div class="min-w-0">
               <div class="mb-1 flex items-center gap-2">
                 <span
                   class="inline-flex h-2 w-2 rounded-full animate-pulse"
-                  style="background-color: var(--accent)"
+                  style="
+                    background-color: var(--accent);
+                    box-shadow: 0 0 10px var(--accent);
+                  "
                 ></span>
                 <span
-                  class="text-[11px] font-semibold uppercase tracking-wider"
+                  class="font-mono text-[10px] font-extrabold uppercase tracking-widest"
                   style="color: var(--accent)"
                 >
-                  Allenamento in corso
+                  Missione attiva
                 </span>
               </div>
-              <p class="truncate text-base font-semibold text-white">
+              <p class="truncate text-base font-extrabold text-white">
                 {{ inProgress.name }}
               </p>
-              <p class="text-xs text-zinc-400 tabular-nums">
-                Iniziato {{ formatSessionTime(workoutService.activeSession()?.started_at) }}
+              <p class="font-mono text-[11px] text-zinc-400 tabular-nums">
+                START
+                {{ formatSessionTime(workoutService.activeSession()?.started_at) }}
               </p>
             </div>
 
             <button
               type="button"
               (click)="openWorkout(inProgress.id)"
-              class="min-h-[48px] shrink-0 rounded-xl px-4 text-sm font-bold shadow-md active:scale-[0.98] accent-transition"
-              style="background-color: var(--accent); color: var(--accent-contrast)"
+              class="spring-interact min-h-[48px] shrink-0 rounded-2xl px-4 text-xs font-black uppercase tracking-wider active:scale-[0.93]"
+              style="
+                background-color: var(--accent);
+                color: var(--accent-contrast);
+                box-shadow: 0 10px 26px -6px var(--accent-glow);
+              "
             >
               Riprendi
             </button>
@@ -116,153 +173,201 @@ import { WorkoutService } from '../../core/services/workout.service';
         </section>
       }
 
-      <!-- Section Heading -->
-      <div class="mb-3.5 flex items-baseline justify-between">
-        <div>
-          <h2 class="text-sm font-semibold uppercase tracking-wider text-zinc-400">
-            Rotazione Fluida
-          </h2>
-          <p class="mt-0.5 text-xs text-zinc-500">
-            {{ lastSessionLabel() }}
-          </p>
-        </div>
-        <span class="text-xs text-zinc-500 tabular-nums">
-          {{ workoutService.workouts().length }} schede attive
-        </span>
-      </div>
-
       <!-- Error Banner -->
       @if (workoutService.errorMessage(); as error) {
         <div
-          class="mb-4 rounded-2xl border border-rose-500/30 bg-rose-500/10 p-4 text-sm text-rose-200"
+          class="hud-card mb-5 rounded-3xl border-rose-500/40 bg-rose-500/[0.08] p-4 text-sm text-rose-200"
         >
-          <p class="font-medium">{{ error }}</p>
+          <p class="font-semibold">{{ error }}</p>
           <button
             type="button"
             (click)="reload()"
-            class="mt-3 min-h-[44px] rounded-xl border border-rose-400/30 bg-rose-500/20 px-4 text-xs font-semibold text-rose-100 active:scale-[0.98]"
+            class="spring-interact mt-3 min-h-[48px] rounded-2xl border border-rose-400/40 bg-rose-500/20 px-4 text-xs font-bold uppercase tracking-wider text-rose-100 active:scale-[0.93]"
           >
             Riprova
           </button>
         </div>
       }
 
-      <!-- Loading Skeletons -->
+      <!-- Loading Skeleton Bento -->
       @if (workoutService.isLoading() && workoutService.workouts().length === 0) {
-        <div class="flex flex-col gap-4">
-          @for (item of [1, 2, 3]; track item) {
-            <div
-              class="h-44 animate-pulse rounded-2xl border border-white/5 bg-[#1A1D24] p-4"
-            >
-              <div class="h-5 w-24 rounded-full bg-white/10"></div>
-              <div class="mt-3 h-6 w-2/3 rounded bg-white/10"></div>
-              <div class="mt-2 h-4 w-full rounded bg-white/5"></div>
-              <div class="mt-6 h-12 w-full rounded-xl bg-white/10"></div>
-            </div>
-          }
+        <div class="grid grid-cols-2 gap-3.5">
+          <div
+            class="hud-card col-span-2 h-64 animate-pulse rounded-3xl p-5"
+          ></div>
+          <div class="hud-card h-44 animate-pulse rounded-3xl p-4"></div>
+          <div class="hud-card h-44 animate-pulse rounded-3xl p-4"></div>
         </div>
       } @else {
-        <!-- Split Cards -->
-        <div class="flex flex-col gap-4">
-          @for (workout of workoutService.workouts(); track workout.id) {
-            @let isRecommended = workoutService.recommendedWorkoutId() === workout.id;
-            @let isInProgress = workoutService.activeSession()?.workout_id === workout.id;
+        <!-- SCI-FI HUD BENTO GRID -->
+        <div class="grid grid-cols-2 gap-3.5">
+          <!-- HERO MISSION CARD + SVG HUD CIRCULAR GAUGE -->
+          @if (recommendedWorkout(); as hero) {
+            @let heroInProgress =
+              workoutService.activeSession()?.workout_id === hero.id;
 
             <article
-              [attr.data-split]="workout.split_type"
-              class="group relative overflow-hidden rounded-2xl border bg-[#1A1D24] p-4 shadow-lg accent-transition"
-              [style.border-color]="
-                isRecommended ? 'var(--accent-border)' : 'rgba(255, 255, 255, 0.08)'
-              "
+              [attr.data-split]="hero.split_type"
+              class="hud-card-hero spring-interact col-span-2 overflow-hidden rounded-[28px] p-5"
             >
-              <!-- Subtle top accent bar -->
               <div
-                class="absolute inset-x-0 top-0 h-[3px]"
-                [style.background-color]="isRecommended ? 'var(--accent)' : 'transparent'"
+                aria-hidden="true"
+                class="glass-spotlight pointer-events-none absolute inset-0"
+              ></div>
+              <div
+                aria-hidden="true"
+                class="hud-scanlines pointer-events-none absolute inset-0 opacity-45"
               ></div>
 
-              <div class="flex items-start justify-between gap-2">
-                <div class="flex flex-wrap items-center gap-2">
-                  <span
-                    class="inline-flex items-center rounded-lg px-2.5 py-1 text-[11px] font-bold tracking-wider uppercase"
-                    style="background-color: var(--accent-soft); color: var(--accent)"
-                  >
-                    {{ getSplitShortLabel(workout.split_type) }}
-                  </span>
+              <!-- Cyber HUD Corner Ticks -->
+              <span
+                aria-hidden="true"
+                class="pointer-events-none absolute top-3 left-3 h-2.5 w-2.5 border-t-2 border-l-2 opacity-60"
+                style="border-color: var(--accent)"
+              ></span>
+              <span
+                aria-hidden="true"
+                class="pointer-events-none absolute top-3 right-3 h-2.5 w-2.5 border-t-2 border-r-2 opacity-60"
+                style="border-color: var(--accent)"
+              ></span>
 
-                  @if (isRecommended) {
+              <!-- Top Row: Mission Badges + SVG HUD Radar Gauge -->
+              <div class="relative flex items-start justify-between gap-3">
+                <div class="flex flex-col items-start gap-2">
+                  <div class="flex flex-wrap items-center gap-2">
                     <span
-                      class="inline-flex items-center gap-1 rounded-lg border border-emerald-500/30 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-semibold text-emerald-300"
+                      class="inline-flex items-center rounded-xl border px-2.5 py-1 font-mono text-[10px] font-black tracking-widest uppercase"
+                      style="
+                        background-color: var(--accent-soft);
+                        border-color: var(--accent-border);
+                        color: var(--accent);
+                        box-shadow: 0 0 16px -4px var(--accent-glow);
+                      "
                     >
-                      <svg
-                        class="h-3 w-3"
-                        viewBox="0 0 20 20"
-                        fill="currentColor"
-                      >
-                        <path
-                          fill-rule="evenodd"
-                          d="M10.868 2.884c-.321-.772-1.415-.772-1.736 0l-1.83 4.401-4.753.381c-.833.067-1.171 1.107-.536 1.651l3.62 3.102-1.106 4.637c-.194.813.691 1.456 1.405 1.02L10 15.591l4.069 2.485c.713.436 1.598-.207 1.404-1.02l-1.106-4.637 3.62-3.102c.635-.544.297-1.584-.536-1.65l-4.752-.382-1.831-4.401Z"
-                          clip-rule="evenodd"
-                        />
-                      </svg>
-                      Consigliato oggi
+                      {{ getSplitShortLabel(hero.split_type) }}
                     </span>
-                  }
+
+                    <span
+                      class="levelup-badge inline-flex items-center gap-1.5 rounded-xl border bg-emerald-500/15 px-2.5 py-1 font-mono text-[10px] font-black uppercase tracking-wider text-emerald-300"
+                    >
+                      <span
+                        class="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse"
+                      ></span>
+                      Prossima missione
+                    </span>
+                  </div>
+
+                  <span
+                    class="font-mono text-[11px] font-semibold text-zinc-400 tabular-nums"
+                  >
+                    {{ hero.exercises.length }} MODULI · READY
+                  </span>
                 </div>
 
-                <span class="shrink-0 text-xs font-medium text-zinc-400 tabular-nums">
-                  {{ workout.exercises.length }} esercizi
-                </span>
+                <!-- SVG HUD Circular Progress Ring (Scanline + Neon) -->
+                <div
+                  class="glass-pill relative flex h-[78px] w-[78px] shrink-0 items-center justify-center overflow-hidden rounded-full"
+                  title="Sedute negli ultimi 7 giorni"
+                >
+                  <div
+                    aria-hidden="true"
+                    class="hud-scanlines pointer-events-none absolute inset-0 opacity-75"
+                  ></div>
+                  <svg
+                    class="relative h-[70px] w-[70px] -rotate-90"
+                    viewBox="0 0 64 64"
+                    aria-hidden="true"
+                  >
+                    <!-- Outer Radar Tick Ring -->
+                    <circle
+                      cx="32"
+                      cy="32"
+                      r="29"
+                      fill="none"
+                      stroke="rgba(255,255,255,0.14)"
+                      stroke-width="1"
+                      stroke-dasharray="3 4"
+                    />
+                    <!-- Track -->
+                    <circle
+                      cx="32"
+                      cy="32"
+                      [attr.r]="ringRadius"
+                      fill="none"
+                      stroke="rgba(255,255,255,0.08)"
+                      stroke-width="5"
+                    />
+                    <!-- Neon Progress Arc -->
+                    <circle
+                      cx="32"
+                      cy="32"
+                      [attr.r]="ringRadius"
+                      fill="none"
+                      stroke="var(--accent)"
+                      stroke-width="5"
+                      stroke-linecap="round"
+                      [attr.stroke-dasharray]="ringCircumference"
+                      [attr.stroke-dashoffset]="weeklyRingOffset()"
+                      class="transition-[stroke-dashoffset] duration-700 ease-out"
+                      style="filter: drop-shadow(0 0 8px var(--accent))"
+                    />
+                  </svg>
+                  <div
+                    class="pointer-events-none absolute inset-0 flex flex-col items-center justify-center leading-none"
+                  >
+                    <span class="text-sm font-black text-white tabular-nums">
+                      {{ workoutService.sessionsLast7Days() }}/{{ weeklyTarget }}
+                    </span>
+                    <span
+                      class="mt-0.5 font-mono text-[9px] font-bold tracking-widest text-cyan-300/80 uppercase"
+                    >
+                      7GG
+                    </span>
+                  </div>
+                </div>
               </div>
 
-              <h3 class="mt-3 text-lg font-bold tracking-tight text-white">
-                {{ workout.name }}
-              </h3>
+              <!-- Hero Title & Description -->
+              <div class="relative mt-4">
+                <h2 class="text-2xl font-black tracking-tight text-white">
+                  {{ hero.name }}
+                </h2>
 
-              @if (workout.description) {
-                <p class="mt-1 text-sm leading-relaxed text-zinc-400">
-                  {{ workout.description }}
-                </p>
-              }
+                @if (hero.description) {
+                  <p class="mt-1.5 text-sm leading-relaxed text-zinc-300/85">
+                    {{ hero.description }}
+                  </p>
+                }
+              </div>
 
-              <!-- Muscle Group Chips -->
-              <div class="mt-3 flex flex-wrap gap-1.5">
-                @for (group of getUniqueMuscleGroups(workout); track group) {
+              <!-- Muscle Group HUD Chips -->
+              <div class="relative mt-4 flex flex-wrap gap-1.5">
+                @for (group of getUniqueMuscleGroups(hero); track group) {
                   <span
-                    class="rounded-md border border-white/8 bg-[#222631] px-2 py-0.5 text-[11px] font-medium text-zinc-300"
+                    class="rounded-xl border border-white/12 bg-white/[0.04] px-2.5 py-1 text-[11px] font-semibold text-zinc-200 backdrop-blur-md"
                   >
                     {{ group }}
                   </span>
                 }
               </div>
 
-              <!-- CTA Button -->
+              <!-- Arcade Hero Launch Button -->
               <button
                 type="button"
-                (click)="openWorkout(workout.id)"
-                class="mt-4 flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl px-4 text-sm font-bold transition-transform active:scale-[0.98] accent-transition"
-                [style.background-color]="
-                  isRecommended || isInProgress ? 'var(--accent)' : '#222631'
-                "
-                [style.color]="
-                  isRecommended || isInProgress ? 'var(--accent-contrast)' : '#F3F4F6'
-                "
-                [style.border]="
-                  isRecommended || isInProgress
-                    ? '1px solid transparent'
-                    : '1px solid var(--accent-border)'
+                (click)="openWorkout(hero.id)"
+                class="spring-interact relative mt-5 flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl px-4 text-sm font-black uppercase tracking-wider active:scale-[0.93]"
+                style="
+                  background-color: var(--accent);
+                  color: var(--accent-contrast);
+                  box-shadow:
+                    0 0 0 1px rgba(255, 255, 255, 0.28) inset,
+                    0 12px 30px -6px var(--accent-glow);
                 "
               >
-                @if (isInProgress) {
-                  <span>Riprendi Allenamento</span>
-                } @else {
-                  <span>Inizia Allenamento</span>
-                }
-                <svg
-                  class="h-4 w-4"
-                  viewBox="0 0 20 20"
-                  fill="currentColor"
-                >
+                <span>
+                  {{ heroInProgress ? 'Riprendi Missione' : 'Avvia Seduta' }}
+                </span>
+                <svg class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
                   <path
                     fill-rule="evenodd"
                     d="M3 10a.75.75 0 0 1 .75-.75h10.638L10.23 5.29a.75.75 0 1 1 1.04-1.08l5.5 5.25a.75.75 0 0 1 0 1.08l-5.5 5.25a.75.75 0 1 1-1.04-1.08l4.158-3.96H3.75A.75.75 0 0 1 3 10Z"
@@ -272,6 +377,121 @@ import { WorkoutService } from '../../core/services/workout.service';
               </button>
             </article>
           }
+
+          <!-- SECONDARY HUD BENTO TILES -->
+          @for (workout of otherWorkouts(); track workout.id) {
+            @let isInProgress =
+              workoutService.activeSession()?.workout_id === workout.id;
+
+            <article
+              [attr.data-split]="workout.split_type"
+              class="hud-card spring-interact flex flex-col justify-between overflow-hidden rounded-[24px] p-4 active:scale-[0.97]"
+            >
+              <div
+                aria-hidden="true"
+                class="glass-spotlight pointer-events-none absolute inset-0 opacity-80"
+              ></div>
+
+              <div class="relative">
+                <div class="flex items-center justify-between gap-1.5">
+                  <span
+                    class="inline-flex items-center rounded-lg border px-2 py-0.5 font-mono text-[10px] font-black tracking-wider uppercase"
+                    style="
+                      background-color: var(--accent-soft);
+                      border-color: var(--accent-border);
+                      color: var(--accent);
+                    "
+                  >
+                    {{ getSplitShortLabel(workout.split_type) }}
+                  </span>
+
+                  <span
+                    class="font-mono text-[10px] font-bold text-zinc-400 tabular-nums"
+                  >
+                    {{ workout.exercises.length }} EX
+                  </span>
+                </div>
+
+                <h3
+                  class="mt-3 line-clamp-2 text-base font-extrabold leading-snug tracking-tight text-white"
+                >
+                  {{ workout.name }}
+                </h3>
+
+                <div class="mt-2.5 flex flex-wrap gap-1">
+                  @for (
+                    group of getUniqueMuscleGroups(workout).slice(0, 3);
+                    track group
+                  ) {
+                    <span
+                      class="rounded-lg border border-white/10 bg-white/[0.03] px-1.5 py-0.5 text-[10px] font-medium text-zinc-300"
+                    >
+                      {{ group }}
+                    </span>
+                  }
+                </div>
+              </div>
+
+              <button
+                type="button"
+                (click)="openWorkout(workout.id)"
+                class="spring-interact relative mt-4 flex min-h-[48px] w-full items-center justify-center gap-1.5 rounded-2xl border px-3 text-xs font-black uppercase tracking-wider active:scale-[0.93]"
+                [style.background-color]="
+                  isInProgress ? 'var(--accent)' : 'var(--accent-soft)'
+                "
+                [style.border-color]="
+                  isInProgress ? 'transparent' : 'var(--accent-border)'
+                "
+                [style.color]="
+                  isInProgress ? 'var(--accent-contrast)' : 'var(--accent)'
+                "
+                [style.box-shadow]="
+                  isInProgress ? '0 8px 22px -6px var(--accent-glow)' : 'none'
+                "
+              >
+                <span>{{ isInProgress ? 'Riprendi' : 'Avvia' }}</span>
+                <svg class="h-3.5 w-3.5" viewBox="0 0 20 20" fill="currentColor">
+                  <path
+                    fill-rule="evenodd"
+                    d="M3 10a.75.75 0 0 1 .75-.75h10.638L10.23 5.29a.75.75 0 1 1 1.04-1.08l5.5 5.25a.75.75 0 0 1 0 1.08l-5.5 5.25a.75.75 0 1 1-1.04-1.08l4.158-3.96H3.75A.75.75 0 0 1 3 10Z"
+                    clip-rule="evenodd"
+                  />
+                </svg>
+              </button>
+            </article>
+          }
+
+          <!-- HUD TELEMETRY FOOTER -->
+          <div
+            class="hud-card col-span-2 flex items-center justify-between gap-3 rounded-2xl px-4 py-3"
+          >
+            <div class="min-w-0">
+              <span
+                class="block font-mono text-[10px] font-bold uppercase tracking-widest text-cyan-300/75"
+              >
+                Telemetria Rotazione
+              </span>
+              <p class="mt-0.5 truncate text-xs font-semibold text-zinc-200">
+                {{ lastSessionLabel() }}
+              </p>
+            </div>
+
+            <div class="flex shrink-0 items-center gap-1.5">
+              @for (w of workoutService.workouts(); track w.id) {
+                @let isRec = workoutService.recommendedWorkoutId() === w.id;
+                <span
+                  [attr.data-split]="w.split_type"
+                  class="flex h-2.5 rounded-full accent-transition"
+                  [class.w-7]="isRec"
+                  [class.w-2.5]="!isRec"
+                  [style.background-color]="
+                    isRec ? 'var(--accent)' : 'rgba(255,255,255,0.16)'
+                  "
+                  [style.box-shadow]="isRec ? '0 0 12px var(--accent)' : 'none'"
+                ></span>
+              }
+            </div>
+          </div>
         </div>
       }
     </div>
@@ -280,6 +500,36 @@ import { WorkoutService } from '../../core/services/workout.service';
 export class HomeComponent implements OnInit {
   protected readonly workoutService = inject(WorkoutService);
   private readonly router = inject(Router);
+
+  protected readonly ringRadius = RING_RADIUS;
+  protected readonly ringCircumference = RING_CIRCUMFERENCE;
+  protected readonly weeklyTarget = WEEKLY_SESSION_TARGET;
+
+  protected readonly recommendedWorkout =
+    computed<WorkoutWithExercises | null>(() => {
+      const all = this.workoutService.workouts();
+      if (all.length === 0) {
+        return null;
+      }
+      const recId = this.workoutService.recommendedWorkoutId();
+      return all.find((w) => w.id === recId) ?? all[0];
+    });
+
+  protected readonly otherWorkouts = computed<WorkoutWithExercises[]>(() => {
+    const hero = this.recommendedWorkout();
+    if (!hero) {
+      return [];
+    }
+    return this.workoutService.workouts().filter((w) => w.id !== hero.id);
+  });
+
+  protected readonly weeklyRingOffset = computed<number>(() => {
+    const ratio = Math.min(
+      1,
+      this.workoutService.sessionsLast7Days() / WEEKLY_SESSION_TARGET
+    );
+    return RING_CIRCUMFERENCE * (1 - ratio);
+  });
 
   protected readonly activeWorkout = computed<WorkoutWithExercises | null>(() => {
     const session = this.workoutService.activeSession();
@@ -295,7 +545,7 @@ export class HomeComponent implements OnInit {
   protected readonly lastSessionLabel = computed<string>(() => {
     const last = this.workoutService.lastCompletedSession();
     if (!last?.completed_at) {
-      return 'Nessuna seduta completata ancora';
+      return 'Pronto per la prima seduta';
     }
     const workout = this.workoutService
       .workouts()

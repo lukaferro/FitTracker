@@ -8,68 +8,109 @@ import { TimerService } from '../../core/services/timer.service';
     @if (timer.isActive()) {
       @let urgent = timer.isUrgent();
       <div
-        class="fixed inset-x-0 bottom-0 z-40 mx-auto max-w-lg px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
+        class="timer-pill-enter fixed inset-x-0 bottom-[max(1rem,env(safe-area-inset-bottom))] z-40 mx-auto max-w-md px-3"
       >
         <div
-          class="overflow-hidden rounded-2xl border bg-[#1A1D24]/95 shadow-2xl backdrop-blur-md accent-transition"
-          [style.border-color]="
-            urgent ? 'rgba(245, 158, 11, 0.55)' : 'rgba(6, 182, 212, 0.45)'
-          "
+          class="glass-pill relative overflow-hidden rounded-[30px] bg-[#080D18]/88 accent-transition"
+          [class.timer-heartbeat-idle]="!urgent"
+          [class.timer-heartbeat-urgent]="urgent"
         >
-          <!-- Top Progress Bar -->
-          <div class="h-1.5 w-full bg-white/10">
+          <!-- Subtle HUD Scanlines -->
+          <div
+            aria-hidden="true"
+            class="hud-scanlines pointer-events-none absolute inset-0 opacity-65"
+          ></div>
+
+          <!-- High-Intensity Cyan-Amber Pulse Overlay in Urgent Mode -->
+          @if (urgent) {
             <div
-              class="h-full transition-[width,background-color] duration-200 ease-linear"
-              [style.width.%]="timer.progressPercent()"
-              [style.background-color]="urgent ? '#F59E0B' : '#06B6D4'"
+              aria-hidden="true"
+              class="pointer-events-none absolute inset-0 animate-pulse bg-gradient-to-r from-cyan-500/18 via-amber-500/20 to-amber-500/18"
             ></div>
+          }
+
+          <!-- Fluid Laser Progress Trail -->
+          <div class="relative h-1.5 w-full bg-white/10">
+            <div
+              class="relative h-full transition-[width,background] duration-200 ease-linear"
+              [style.width.%]="timer.progressPercent()"
+              [style.background]="
+                urgent
+                  ? 'linear-gradient(90deg, #06B6D4, #F59E0B, #FDE047)'
+                  : 'linear-gradient(90deg, #2563EB, #06B6D4, #67E8F9)'
+              "
+              [style.box-shadow]="
+                urgent
+                  ? '0 0 18px rgba(245, 158, 11, 0.95)'
+                  : '0 0 16px rgba(6, 182, 212, 0.9)'
+              "
+            >
+              <span
+                class="absolute top-1/2 right-0 h-3 w-3 -translate-y-1/2 translate-x-1/2 rounded-full bg-white"
+                [style.box-shadow]="
+                  urgent
+                    ? '0 0 14px 3px #F59E0B'
+                    : '0 0 14px 3px #06B6D4'
+                "
+              ></span>
+            </div>
           </div>
 
-          <div class="flex items-center justify-between gap-3 px-4 py-3">
-            <!-- Countdown + Label -->
+          <div class="relative flex items-center justify-between gap-2.5 px-4 py-3">
+            <!-- Countdown + HUD Status -->
             <div class="min-w-0">
               <div class="flex items-center gap-1.5">
                 <span
                   class="h-2 w-2 rounded-full"
                   [class.animate-ping]="urgent"
+                  [class.animate-pulse]="!urgent"
                   [style.background-color]="urgent ? '#F59E0B' : '#06B6D4'"
+                  [style.box-shadow]="
+                    urgent ? '0 0 12px #F59E0B' : '0 0 12px #06B6D4'
+                  "
                 ></span>
                 <span
-                  class="text-[11px] font-bold uppercase tracking-wider"
-                  [style.color]="urgent ? '#F59E0B' : '#06B6D4'"
+                  class="font-mono text-[10px] font-black uppercase tracking-widest"
+                  [style.color]="urgent ? '#FCD34D' : '#22D3EE'"
                 >
                   @if (timer.isPaused()) {
-                    Recupero in pausa
+                    PAUSA
                   } @else if (urgent) {
-                    Quasi pronto!
+                    READY // GO!
                   } @else {
-                    Recupero
+                    COOLDOWN
                   }
                 </span>
               </div>
 
-              <div class="mt-0.5 flex items-baseline gap-2.5">
+              <div class="mt-0.5 flex items-baseline gap-2">
                 <span
-                  class="text-3xl font-extrabold tracking-tight tabular-nums"
-                  [style.color]="urgent ? '#FBBF24' : '#F3F4F6'"
+                  class="text-3xl font-black tracking-tight tabular-nums"
+                  [class.animate-pulse]="urgent"
+                  [style.color]="urgent ? '#FEF08A' : '#FFFFFF'"
+                  [style.text-shadow]="
+                    urgent
+                      ? '0 0 18px rgba(245, 158, 11, 0.65)'
+                      : '0 0 16px rgba(6, 182, 212, 0.45)'
+                  "
                 >
                   {{ timer.formattedTime() }}
                 </span>
                 @if (timer.exerciseName()) {
-                  <span class="truncate text-xs text-zinc-400">
+                  <span class="truncate text-[11px] font-medium text-zinc-400">
                     {{ timer.exerciseName() }}
                   </span>
                 }
               </div>
             </div>
 
-            <!-- Tactile Controls -->
+            <!-- Spring Arcade Pill Controls -->
             <div class="flex shrink-0 items-center gap-1.5">
               <button
                 type="button"
                 (click)="timer.addSeconds(-15)"
                 aria-label="Sottrai 15 secondi"
-                class="min-h-[48px] min-w-[48px] rounded-xl border border-white/10 bg-[#222631] px-2.5 text-xs font-bold text-zinc-200 tabular-nums active:scale-95"
+                class="spring-interact min-h-[48px] min-w-[44px] rounded-2xl border border-white/12 bg-white/[0.06] px-2 font-mono text-xs font-bold text-zinc-200 tabular-nums active:scale-[0.93]"
               >
                 -15s
               </button>
@@ -78,7 +119,7 @@ import { TimerService } from '../../core/services/timer.service';
                 type="button"
                 (click)="timer.addSeconds(15)"
                 aria-label="Aggiungi 15 secondi"
-                class="min-h-[48px] min-w-[48px] rounded-xl border border-white/10 bg-[#222631] px-2.5 text-xs font-bold text-zinc-200 tabular-nums active:scale-95"
+                class="spring-interact min-h-[48px] min-w-[44px] rounded-2xl border border-white/12 bg-white/[0.06] px-2 font-mono text-xs font-bold text-zinc-200 tabular-nums active:scale-[0.93]"
               >
                 +15s
               </button>
@@ -87,7 +128,7 @@ import { TimerService } from '../../core/services/timer.service';
                 type="button"
                 (click)="timer.togglePause()"
                 [attr.aria-label]="timer.isPaused() ? 'Riprendi timer' : 'Metti in pausa'"
-                class="flex min-h-[48px] min-w-[48px] items-center justify-center rounded-xl border border-white/10 bg-[#222631] text-zinc-200 active:scale-95"
+                class="spring-interact flex min-h-[48px] min-w-[44px] items-center justify-center rounded-2xl border border-white/12 bg-white/[0.06] text-zinc-100 active:scale-[0.93]"
               >
                 @if (timer.isPaused()) {
                   <svg class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
@@ -107,9 +148,18 @@ import { TimerService } from '../../core/services/timer.service';
               <button
                 type="button"
                 (click)="timer.skip()"
-                class="min-h-[48px] rounded-xl px-3 text-xs font-bold active:scale-95 accent-transition"
-                [style.background-color]="urgent ? '#F59E0B' : '#06B6D4'"
-                style="color: #0F1115"
+                class="spring-interact min-h-[48px] rounded-2xl px-3.5 text-xs font-black uppercase tracking-wider active:scale-[0.93]"
+                [style.background]="
+                  urgent
+                    ? 'linear-gradient(135deg, #06B6D4, #F59E0B)'
+                    : 'linear-gradient(135deg, #06B6D4, #3B82F6)'
+                "
+                [style.box-shadow]="
+                  urgent
+                    ? '0 8px 24px -4px rgba(245, 158, 11, 0.8)'
+                    : '0 8px 22px -4px rgba(6, 182, 212, 0.7)'
+                "
+                style="color: #05070D"
               >
                 Salta
               </button>
