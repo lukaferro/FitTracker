@@ -4,10 +4,17 @@ import {
   computed,
   inject,
   OnInit,
+  signal,
 } from '@angular/core';
 import { Router } from '@angular/router';
-import { SPLIT_META, SplitType, WorkoutWithExercises } from '../../core/models';
+import {
+  SPLIT_META,
+  SplitType,
+  Workout,
+  WorkoutWithExercises,
+} from '../../core/models';
 import { WorkoutService } from '../../core/services/workout.service';
+import { SmartImportModalComponent } from '../import/smart-import-modal.component';
 
 const RING_RADIUS = 24;
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
@@ -15,6 +22,7 @@ const WEEKLY_SESSION_TARGET = 3;
 
 @Component({
   selector: 'app-home',
+  imports: [SmartImportModalComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="relative flex min-h-dvh flex-col px-4 pt-5 pb-12">
@@ -37,31 +45,45 @@ const WEEKLY_SESSION_TARGET = 3;
         ></div>
       </div>
 
-      <!-- Cyber-OS Header -->
-      <header class="mb-6 flex items-center justify-between gap-3">
+      <!-- Cyber-OS Header with LF Monogram -->
+      <header class="mb-6 flex items-center justify-between gap-2.5">
         <div class="flex items-center gap-3">
           <div
-            class="glass-pill relative flex h-10 w-10 items-center justify-center overflow-hidden rounded-2xl border-cyan-400/30"
+            class="glass-pill relative flex h-11 w-11 items-center justify-center overflow-hidden rounded-2xl border-cyan-400/35 shadow-[0_0_20px_-6px_rgba(6,182,212,0.55)]"
           >
             <div
               aria-hidden="true"
               class="hud-scanlines pointer-events-none absolute inset-0"
             ></div>
+            <!-- Inline LF Cyber-Racing Monogram -->
             <svg
-              class="relative h-5 w-5 text-cyan-300 drop-shadow-[0_0_10px_rgba(6,182,212,0.85)]"
-              viewBox="0 0 24 24"
+              class="relative h-7 w-7"
+              viewBox="0 0 512 512"
               fill="none"
-              stroke="currentColor"
-              stroke-width="2.2"
-              stroke-linecap="round"
-              stroke-linejoin="round"
+              aria-hidden="true"
             >
-              <path d="M6.5 6.5h11" />
-              <path d="M6.5 17.5h11" />
-              <path d="M4 10v4" />
-              <path d="M8 7v10" />
-              <path d="M16 7v10" />
-              <path d="M20 10v4" />
+              <defs>
+                <linearGradient
+                  id="lf-home-grad"
+                  x1="92"
+                  y1="120"
+                  x2="424"
+                  y2="392"
+                  gradientUnits="userSpaceOnUse"
+                >
+                  <stop offset="0%" stop-color="#06B6D4" />
+                  <stop offset="55%" stop-color="#38BDF8" />
+                  <stop offset="100%" stop-color="#F59E0B" />
+                </linearGradient>
+              </defs>
+              <polygon
+                points="146,120 198,120 156,336 248,336 232,392 92,392"
+                fill="url(#lf-home-grad)"
+              />
+              <polygon
+                points="270,120 424,120 406,174 312,174 299,232 384,232 368,284 287,284 264,392 212,392"
+                fill="url(#lf-home-grad)"
+              />
             </svg>
           </div>
           <div>
@@ -70,9 +92,9 @@ const WEEKLY_SESSION_TARGET = 3;
                 FITTRACKER
               </h1>
               <span
-                class="rounded bg-cyan-500/15 px-1.5 py-0.5 font-mono text-[10px] font-bold tracking-wider text-cyan-300 border border-cyan-400/30"
+                class="rounded border border-cyan-400/30 bg-cyan-500/15 px-1.5 py-0.5 font-mono text-[10px] font-bold tracking-wider text-cyan-300"
               >
-                // OS
+                // LF
               </span>
             </div>
             <p
@@ -84,31 +106,52 @@ const WEEKLY_SESSION_TARGET = 3;
         </div>
 
         <div class="flex items-center gap-2">
+          <!-- History HUD Route Button -->
+          <button
+            type="button"
+            (click)="openHistory()"
+            class="glass-pill spring-interact flex min-h-[42px] items-center gap-1.5 rounded-2xl border-cyan-400/30 px-3 font-mono text-[11px] font-bold uppercase tracking-wider text-cyan-200 active:scale-[0.93]"
+          >
+            <svg class="h-3.5 w-3.5 text-cyan-300" viewBox="0 0 20 20" fill="currentColor">
+              <path
+                d="M15.5 2A1.5 1.5 0 0 0 14 3.5v13a1.5 1.5 0 0 0 1.5 1.5h1a1.5 1.5 0 0 0 1.5-1.5v-13A1.5 1.5 0 0 0 16.5 2h-1ZM9.5 6A1.5 1.5 0 0 0 8 7.5v9A1.5 1.5 0 0 0 9.5 18h1a1.5 1.5 0 0 0 1.5-1.5v-9A1.5 1.5 0 0 0 10.5 6h-1ZM3.5 10A1.5 1.5 0 0 0 2 11.5v5A1.5 1.5 0 0 0 3.5 18h1A1.5 1.5 0 0 0 6 16.5v-5A1.5 1.5 0 0 0 4.5 10h-1Z"
+              />
+            </svg>
+            <span>Storico</span>
+          </button>
+
           @if (!workoutService.isOnline() || workoutService.pendingSyncCount() > 0) {
             <span
-              class="glass-pill inline-flex items-center gap-1.5 rounded-full border-amber-400/40 px-2.5 py-1.5 font-mono text-[10px] font-bold uppercase tracking-wider text-amber-300 tabular-nums"
+              class="glass-pill inline-flex items-center gap-1 rounded-full border-amber-400/40 px-2.5 py-1.5 font-mono text-[10px] font-bold uppercase tracking-wider text-amber-300 tabular-nums"
             >
               <span
                 class="h-1.5 w-1.5 rounded-full bg-amber-400 animate-pulse shadow-[0_0_8px_#F59E0B]"
               ></span>
               @if (!workoutService.isOnline()) {
-                OFFLINE
+                OFF
               } @else {
-                SYNC {{ workoutService.pendingSyncCount() }}
+                {{ workoutService.pendingSyncCount() }}
               }
-            </span>
-          } @else {
-            <span
-              class="glass-pill inline-flex items-center gap-1.5 rounded-full border-emerald-400/30 px-3 py-1.5 font-mono text-[10px] font-bold uppercase tracking-wider text-emerald-300"
-            >
-              <span
-                class="h-1.5 w-1.5 rounded-full bg-emerald-400 shadow-[0_0_8px_#10B981]"
-              ></span>
-              ONLINE
             </span>
           }
         </div>
       </header>
+
+      <!-- Import Success Toast -->
+      @if (importSuccessMessage(); as msg) {
+        <div
+          class="hud-card mb-4 flex items-center justify-between gap-2 rounded-2xl border-emerald-400/45 bg-emerald-500/12 px-4 py-3 text-xs font-bold text-emerald-200"
+        >
+          <span>{{ msg }}</span>
+          <button
+            type="button"
+            (click)="importSuccessMessage.set(null)"
+            class="font-mono text-[11px] text-emerald-300"
+          >
+            OK
+          </button>
+        </div>
+      }
 
       <!-- Active Mission Resume Banner -->
       @if (activeWorkout(); as inProgress) {
@@ -278,7 +321,6 @@ const WEEKLY_SESSION_TARGET = 3;
                     viewBox="0 0 64 64"
                     aria-hidden="true"
                   >
-                    <!-- Outer Radar Tick Ring -->
                     <circle
                       cx="32"
                       cy="32"
@@ -288,7 +330,6 @@ const WEEKLY_SESSION_TARGET = 3;
                       stroke-width="1"
                       stroke-dasharray="3 4"
                     />
-                    <!-- Track -->
                     <circle
                       cx="32"
                       cy="32"
@@ -297,7 +338,6 @@ const WEEKLY_SESSION_TARGET = 3;
                       stroke="rgba(255,255,255,0.08)"
                       stroke-width="5"
                     />
-                    <!-- Neon Progress Arc -->
                     <circle
                       cx="32"
                       cy="32"
@@ -461,6 +501,44 @@ const WEEKLY_SESSION_TARGET = 3;
             </article>
           }
 
+          <!-- SMART IMPORT BENTO ACTION TILE -->
+          <button
+            type="button"
+            (click)="showImportModal.set(true)"
+            class="hud-card spring-interact col-span-2 flex min-h-[58px] items-center justify-between gap-3 rounded-2xl border-dashed border-cyan-400/35 px-4 py-3 text-left active:scale-[0.93]"
+          >
+            <div class="flex items-center gap-3">
+              <div
+                class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-cyan-400/35 bg-cyan-500/15 text-cyan-300"
+              >
+                <svg class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+                  <path
+                    d="M10.75 4.75a.75.75 0 0 0-1.5 0v4.5h-4.5a.75.75 0 0 0 0 1.5h4.5v4.5a.75.75 0 0 0 1.5 0v-4.5h4.5a.75.75 0 0 0 0-1.5h-4.5v-4.5Z"
+                  />
+                </svg>
+              </div>
+              <div>
+                <span class="block text-sm font-black text-white">
+                  + Nuova Scheda da File / Foto
+                </span>
+                <span class="block font-mono text-[10px] text-zinc-400">
+                  Importa PDF, Excel/CSV, testo o foto scheda
+                </span>
+              </div>
+            </div>
+            <svg
+              class="h-4 w-4 shrink-0 text-cyan-300"
+              viewBox="0 0 20 20"
+              fill="currentColor"
+            >
+              <path
+                fill-rule="evenodd"
+                d="M3 10a.75.75 0 0 1 .75-.75h10.638L10.23 5.29a.75.75 0 1 1 1.04-1.08l5.5 5.25a.75.75 0 0 1 0 1.08l-5.5 5.25a.75.75 0 1 1-1.04-1.08l4.158-3.96H3.75A.75.75 0 0 1 3 10Z"
+                clip-rule="evenodd"
+              />
+            </svg>
+          </button>
+
           <!-- HUD TELEMETRY FOOTER -->
           <div
             class="hud-card col-span-2 flex items-center justify-between gap-3 rounded-2xl px-4 py-3"
@@ -494,6 +572,14 @@ const WEEKLY_SESSION_TARGET = 3;
           </div>
         </div>
       }
+
+      <!-- Smart Import Modal -->
+      @if (showImportModal()) {
+        <app-smart-import-modal
+          (closed)="showImportModal.set(false)"
+          (imported)="onWorkoutImported($event)"
+        />
+      }
     </div>
   `,
 })
@@ -504,6 +590,9 @@ export class HomeComponent implements OnInit {
   protected readonly ringRadius = RING_RADIUS;
   protected readonly ringCircumference = RING_CIRCUMFERENCE;
   protected readonly weeklyTarget = WEEKLY_SESSION_TARGET;
+
+  protected readonly showImportModal = signal(false);
+  protected readonly importSuccessMessage = signal<string | null>(null);
 
   protected readonly recommendedWorkout =
     computed<WorkoutWithExercises | null>(() => {
@@ -570,6 +659,18 @@ export class HomeComponent implements OnInit {
 
   protected openWorkout(workoutId: string): void {
     void this.router.navigate(['/workout', workoutId]);
+  }
+
+  protected openHistory(): void {
+    void this.router.navigate(['/history']);
+  }
+
+  protected onWorkoutImported(created: Workout): void {
+    this.showImportModal.set(false);
+    this.importSuccessMessage.set(
+      `Scheda "${created.name}" salvata su Supabase!`
+    );
+    void this.workoutService.loadWorkoutsAndHistory();
   }
 
   protected getSplitShortLabel(split: SplitType): string {

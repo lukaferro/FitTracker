@@ -1,0 +1,76 @@
+import { TestBed } from '@angular/core/testing';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { SupabaseService } from '../../core/services/supabase.service';
+import { PlanImportService } from './plan-import.service';
+
+describe('PlanImportService', () => {
+  let service: PlanImportService;
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      providers: [{ provide: SupabaseService, useValue: { client: {} } }],
+    });
+    service = TestBed.inject(PlanImportService);
+  });
+
+  it('parses semicolon-delimited CSV with Italian headers', () => {
+    const csv = [
+      'Esercizio;Gruppo;Serie;Ripetizioni;Recupero;Note',
+      'Panca Inclinata Multipower;Petto;4;8-10;120;Fermo 1s',
+      'Lat Machine Avanti;;4;8-12;90;Controllo eccentrica',
+    ].join('\n');
+
+    const result = service.parseTextOrCsv(csv, 'Upper_FitActive.csv');
+
+    expect(result.name).toBe('Upper FitActive');
+    expect(result.split_type).toBe('UPPER');
+    expect(result.exercises).toHaveLength(2);
+    expect(result.exercises[0]).toMatchObject({
+      name: 'Panca Inclinata Multipower',
+      muscle_group: 'Petto',
+      target_sets: 4,
+      target_reps: '8-10',
+      rest_seconds: 120,
+      notes: 'Fermo 1s',
+    });
+    expect(result.exercises[1].muscle_group).toBe('Dorso');
+  });
+
+  it('parses freeform workout lines with sets x reps and rest seconds', () => {
+    const text = [
+      'Lower Body Focus',
+      '1. Hack Squat 4x8-10 120s',
+      '2. Leg Curl Seduto - 3x10-12 - 90s',
+      '3. Calf Press 4x15 60s',
+    ].join('\n');
+
+    const result = service.parseTextOrCsv(text);
+
+    expect(result.name).toBe('Lower Body Focus');
+    expect(result.split_type).toBe('LOWER');
+    expect(result.exercises).toHaveLength(3);
+    expect(result.exercises[0]).toMatchObject({
+      name: 'Hack Squat',
+      muscle_group: 'Quadricipiti',
+      target_sets: 4,
+      target_reps: '8-10',
+      rest_seconds: 120,
+    });
+    expect(result.exercises[1]).toMatchObject({
+      name: 'Leg Curl Seduto',
+      muscle_group: 'Femorali',
+      target_sets: 3,
+      target_reps: '10-12',
+      rest_seconds: 90,
+    });
+    expect(result.exercises[2].muscle_group).toBe('Polpacci');
+  });
+
+  it('infers FULL_BODY split when neither upper nor lower keywords appear', () => {
+    expect(service.inferSplitType('Richiamo Completo Giorno 3')).toBe(
+      'FULL_BODY'
+    );
+    expect(service.inferSplitType('Upper Spinta')).toBe('UPPER');
+    expect(service.inferSplitType('Gambe e Glutei')).toBe('LOWER');
+  });
+});

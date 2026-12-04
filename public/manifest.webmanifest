@@ -1,0 +1,26 @@
+{
+  "name": "FitTracker AI — Cyber-RPG Workout OS",
+  "short_name": "FitTracker LF",
+  "description": "Tracker allenamenti mobile-first con rotazione fluida e HUD cyber-arcade",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#05070D",
+  "theme_color": "#05070D",
+  "lang": "it",
+  "icons": [
+    {
+      "src": "icons/lf-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/lf-icon-maskable.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "maskable"
+    }
+  ]
+}
