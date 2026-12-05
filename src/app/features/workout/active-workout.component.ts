@@ -19,6 +19,7 @@ import {
 } from '../../core/models';
 import { TimerService } from '../../core/services/timer.service';
 import { WorkoutService } from '../../core/services/workout.service';
+import { I18nService } from '../shared/i18n.service';
 import { computeSessionXp } from '../shared/rpg-stats.util';
 import {
   ExerciseCardComponent,
@@ -61,12 +62,12 @@ interface SessionPersonalRecord {
           <div class="flex min-w-0 flex-col">
             @if (workout(); as w) {
               <span class="font-label text-[12px] tracking-wider text-primary uppercase">
-                STAGE · {{ splitLabel(w.split_type) }}
+                {{ i18n.t('workout.stage') }} · {{ splitLabel(w.split_type) }}
               </span>
             }
             <div class="flex items-center gap-2">
               <h1 class="truncate font-headline text-[16px] font-bold text-on-surface">
-                {{ workout()?.name ?? 'Loading...' }}
+                {{ workout()?.name ?? i18n.t('workout.loading') }}
               </h1>
               <span class="shrink-0 font-mono text-[12px] font-semibold text-secondary tabular-nums">
                 {{ formattedElapsed() }}
@@ -81,7 +82,7 @@ interface SessionPersonalRecord {
           (click)="openFinishModal()"
           class="spring-interact inline-flex min-h-12 shrink-0 items-center justify-center rounded-sm bg-primary px-4 font-label text-[13px] font-bold tracking-wider text-on-primary uppercase shadow-[0_0_16px_rgba(6,182,212,0.35)] hover:bg-on-primary-container"
         >
-          CLEAR
+          {{ i18n.t('workout.clear') }}
         </button>
       </header>
 
@@ -92,10 +93,10 @@ interface SessionPersonalRecord {
         <span
           class="rounded-sm border border-accent-magenta/50 bg-magenta-container px-2 py-1 font-mono text-[12px] font-semibold text-on-magenta-container uppercase tabular-nums"
         >
-          {{ completedSetsCount() }}X COMBO
+          {{ completedSetsCount() }}X {{ i18n.t('workout.combo') }}
         </span>
         <span class="font-mono text-[12px] font-semibold text-tertiary uppercase tabular-nums">
-          {{ completedSetsCount() }} / {{ totalTargetSets() }} SETS · +{{ sessionXp() }} XP
+          {{ completedSetsCount() }} / {{ totalTargetSets() }} {{ i18n.t('workout.sets') }} · +{{ sessionXp() }} XP
         </span>
       </div>
 
@@ -106,9 +107,9 @@ interface SessionPersonalRecord {
         >
           <span>
             @if (!workoutService.isOnline()) {
-              OFFLINE MODE · Serie salvate in cache locale
+              {{ i18n.t('workout.offlineBanner') }}
             } @else {
-              SYNC QUEUE ({{ workoutService.pendingSyncCount() }})...
+              {{ i18n.t('workout.syncQueue') }} ({{ workoutService.pendingSyncCount() }})...
             }
           </span>
         </div>
@@ -121,11 +122,20 @@ interface SessionPersonalRecord {
         [class.pb-12]="!timerService.isActive()"
       >
         @if (isLoading()) {
-          <div class="flex flex-col gap-4">
+          <div class="flex flex-col gap-4" aria-label="Loading exercise cards">
             @for (item of [1, 2, 3]; track item) {
-              <div
-                class="h-56 animate-pulse rounded-md border border-outline-variant/60 bg-surface-container/70"
-              ></div>
+              <div class="arcade-skeleton flex flex-col gap-3 rounded-md p-4">
+                <div class="flex items-start justify-between">
+                  <div class="flex flex-col gap-1.5">
+                    <div class="arcade-skeleton-line h-3 w-28 rounded-sm"></div>
+                    <div class="arcade-skeleton-line h-5 w-44 rounded-sm"></div>
+                  </div>
+                  <div class="arcade-skeleton-line h-6 w-16 rounded-sm"></div>
+                </div>
+                <div class="arcade-skeleton-line h-12 w-full rounded-sm"></div>
+                <div class="arcade-skeleton-line h-12 w-full rounded-sm"></div>
+                <div class="arcade-skeleton-line h-12 w-full rounded-sm"></div>
+              </div>
             }
           </div>
         } @else if (loadError(); as err) {
@@ -138,7 +148,7 @@ interface SessionPersonalRecord {
               (click)="goHome()"
               class="spring-interact mt-4 min-h-12 rounded-sm border border-outline bg-surface-container-low px-5 font-label text-xs font-bold text-on-surface uppercase"
             >
-              RETURN HOME
+              {{ i18n.t('workout.returnHome') }}
             </button>
           </div>
         } @else if (workout(); as w) {
@@ -190,18 +200,20 @@ interface SessionPersonalRecord {
               <span
                 class="rounded-sm border border-accent-magenta bg-magenta-container px-3 py-1 font-label text-[11px] text-on-magenta-container uppercase"
               >
-                MISSION DEBRIEF · {{ completedSetsCount() }} SETS
+                {{ i18n.t('workout.missionDebrief') }} · {{ completedSetsCount() }}
+                {{ i18n.t('workout.sets') }}
               </span>
 
               <h2
                 id="stage-clear-title"
                 class="font-display text-[22px] leading-7 font-bold text-on-surface"
               >
-                STAGE CLEAR!
+                {{ i18n.t('workout.stageClear') }}
               </h2>
 
               <p class="font-body text-[12px] text-on-surface-variant">
-                {{ workout()?.name }} completed in {{ formattedElapsed() }} ({{ elapsedMinutes() }} min)
+                {{ workout()?.name }} {{ i18n.t('workout.completedIn') }}
+                {{ formattedElapsed() }} ({{ elapsedMinutes() }} min)
               </p>
             </header>
 
@@ -211,7 +223,7 @@ interface SessionPersonalRecord {
             >
               <div class="flex flex-col">
                 <span class="font-mono text-[11px] font-semibold text-on-surface-variant uppercase">
-                  XP GAINED
+                  {{ i18n.t('workout.xpGained') }}
                 </span>
                 <span class="font-mono text-[22px] font-bold text-primary tabular-nums">
                   +{{ sessionXp() }} XP
@@ -219,7 +231,7 @@ interface SessionPersonalRecord {
               </div>
               <div class="flex flex-col text-right">
                 <span class="font-mono text-[11px] font-semibold text-on-surface-variant uppercase">
-                  TOTAL VOLUME
+                  {{ i18n.t('workout.totalVolume') }}
                 </span>
                 <span class="font-mono text-[16px] font-bold text-secondary tabular-nums">
                   {{ totalVolumeKg() }} kg
@@ -230,7 +242,7 @@ interface SessionPersonalRecord {
             <!-- Stat Boosts (+STR / +END) -->
             <section aria-label="Stat Boosts" class="flex flex-col gap-2">
               <h3 class="font-label text-[12px] text-on-surface-variant uppercase">
-                STAT BOOSTS
+                {{ i18n.t('workout.statBoosts') }}
               </h3>
               <div class="grid grid-cols-2 gap-2">
                 <div
@@ -260,7 +272,7 @@ interface SessionPersonalRecord {
             @if (personalRecords().length > 0) {
               <section aria-label="New Personal Records" class="flex flex-col gap-2">
                 <h3 class="font-label text-[12px] text-tertiary uppercase">
-                  NEW PERSONAL RECORD
+                  {{ i18n.t('workout.newPr') }}
                 </h3>
                 <div class="flex flex-col gap-1.5">
                   @for (pr of personalRecords(); track pr.exerciseId) {
@@ -291,13 +303,13 @@ interface SessionPersonalRecord {
             <!-- Optional Session Notes -->
             <label class="flex flex-col gap-1.5">
               <span class="font-mono text-[11px] font-semibold text-on-surface-variant uppercase">
-                MISSION LOG NOTES (OPTIONAL)
+                {{ i18n.t('workout.notesLabel') }}
               </span>
               <textarea
                 rows="2"
                 [value]="sessionNotes()"
                 (input)="onNotesInput($event)"
-                placeholder="Es. Ottime sensazioni su panca, spalla ok..."
+                [placeholder]="i18n.t('workout.notesPlaceholder')"
                 class="w-full rounded-sm border border-outline-variant bg-surface-container-low p-2.5 font-body text-[13px] text-on-surface placeholder-outline outline-none focus:border-primary"
               ></textarea>
             </label>
@@ -311,9 +323,9 @@ interface SessionPersonalRecord {
                 class="spring-interact flex min-h-12 w-full items-center justify-center gap-2 rounded-sm bg-primary px-6 py-3 font-label text-[13px] font-bold tracking-wider text-on-primary uppercase shadow-[0_0_24px_rgba(6,182,212,0.4)] hover:bg-on-primary-container disabled:opacity-60"
               >
                 @if (isCompleting()) {
-                  SAVING TO SUPABASE...
+                  {{ i18n.t('workout.savingSupabase') }}
                 } @else {
-                  CLAIM & CONTINUE
+                  {{ i18n.t('workout.claimContinue') }}
                 }
               </button>
 
@@ -323,7 +335,7 @@ interface SessionPersonalRecord {
                   (click)="showFinishModal.set(false)"
                   class="spring-interact min-h-12 flex-1 rounded-sm border border-outline-variant bg-surface-container-low px-4 font-label text-[12px] font-bold text-on-surface uppercase hover:border-primary"
                 >
-                  BACK TO STAGE
+                  {{ i18n.t('workout.backToStage') }}
                 </button>
 
                 @if (completedSetsCount() === 0) {
@@ -332,7 +344,7 @@ interface SessionPersonalRecord {
                     (click)="discardEmptyWorkout()"
                     class="spring-interact min-h-12 rounded-sm border border-error/50 bg-on-error/60 px-4 font-label text-[12px] font-bold text-error uppercase"
                   >
-                    ABORT
+                    {{ i18n.t('workout.abort') }}
                   </button>
                 }
               </div>
@@ -349,6 +361,7 @@ export class ActiveWorkoutComponent implements OnInit {
   private readonly destroyRef = inject(DestroyRef);
   protected readonly workoutService = inject(WorkoutService);
   protected readonly timerService = inject(TimerService);
+  protected readonly i18n = inject(I18nService);
 
   private clockInterval: ReturnType<typeof setInterval> | null = null;
   private sessionStartedAtMs: number | null = null;

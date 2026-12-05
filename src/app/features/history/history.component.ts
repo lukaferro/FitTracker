@@ -11,6 +11,7 @@ import { SPLIT_META, SplitType } from '../../core/models';
 import { WorkoutService } from '../../core/services/workout.service';
 import { HudBottomNavComponent } from '../shared/hud-bottom-nav.component';
 import { HudHeaderComponent } from '../shared/hud-header.component';
+import { I18nService } from '../shared/i18n.service';
 import {
   computePlayerRpgProfile,
   computeSessionXp,
@@ -41,7 +42,10 @@ interface ChartNode {
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="relative flex min-h-dvh flex-col justify-between">
-      <app-hud-header title="HIGH SCORES" [level]="rpgProfile().level">
+      <app-hud-header
+        [title]="i18n.t('header.scoresTitle')"
+        [level]="rpgProfile().level"
+      >
         <button
           type="button"
           (click)="refresh()"
@@ -65,16 +69,27 @@ interface ChartNode {
               (click)="refresh()"
               class="spring-interact mt-3 min-h-12 rounded-sm border border-error/50 bg-on-error/60 px-4 font-label text-xs text-error uppercase"
             >
-              RETRY
+              {{ i18n.t('home.retry') }}
             </button>
           </div>
         }
 
         @if (historyService.isLoading() && historyService.sessions().length === 0) {
-          <div class="flex flex-col gap-4">
-            <div class="h-52 animate-pulse rounded-md border border-outline-variant/60 bg-surface-container/70"></div>
-            <div class="h-44 animate-pulse rounded-md border border-outline-variant/60 bg-surface-container/70"></div>
-            <div class="h-32 animate-pulse rounded-md border border-outline-variant/60 bg-surface-container/70"></div>
+          <div class="flex flex-col gap-4" aria-label="Loading scores">
+            <div class="arcade-skeleton flex flex-col gap-2.5 rounded-md p-4">
+              <div class="flex justify-between">
+                <div class="arcade-skeleton-line h-3.5 w-32 rounded-sm"></div>
+                <div class="arcade-skeleton-line h-5 w-16 rounded-sm"></div>
+              </div>
+              <div class="arcade-skeleton-line h-10 w-full rounded-sm"></div>
+              <div class="arcade-skeleton-line h-10 w-full rounded-sm"></div>
+              <div class="arcade-skeleton-line h-10 w-full rounded-sm"></div>
+            </div>
+            <div class="arcade-skeleton flex flex-col gap-3 rounded-md p-4">
+              <div class="arcade-skeleton-line h-4 w-36 rounded-sm"></div>
+              <div class="arcade-skeleton-line h-28 w-full rounded-sm"></div>
+            </div>
+            <div class="arcade-skeleton h-20 rounded-md p-4"></div>
           </div>
         } @else if (historyService.sessions().length === 0) {
           <!-- Empty HUD State -->
@@ -82,19 +97,19 @@ interface ChartNode {
             class="flex flex-col items-center gap-3 rounded-md border border-outline-variant/80 bg-surface-container/80 p-6 text-center backdrop-blur-md"
           >
             <span class="font-mono text-[12px] font-semibold text-primary uppercase">
-              NO MISSION LOGS YET
+              {{ i18n.t('history.noLogs') }}
             </span>
             <h2 class="font-headline text-[18px] font-bold text-on-surface">
-              Nessun allenamento archiviato
+              {{ i18n.t('history.emptyTitle') }}
             </h2>
             <p class="font-body text-[13px] text-on-surface-variant">
-              Completa la tua prima seduta dalla scheda Arcade per sbloccare PR Leaderboard, grafici di volume e Stage Log.
+              {{ i18n.t('history.emptyDesc') }}
             </p>
             <a
               routerLink="/"
               class="spring-interact mt-2 inline-flex min-h-12 items-center justify-center rounded-sm bg-primary px-6 font-label text-[13px] font-bold tracking-wider text-on-primary uppercase"
             >
-              GO TO ARCADE
+              {{ i18n.t('history.goArcade') }}
             </a>
           </article>
         } @else {
@@ -105,12 +120,12 @@ interface ChartNode {
             >
               <header class="flex items-center justify-between gap-2">
                 <h2 class="font-label text-[12px] text-secondary uppercase">
-                  PR LEADERBOARD
+                  {{ i18n.t('history.prLeaderboard') }}
                 </h2>
                 <span
                   class="rounded-sm border border-secondary/50 bg-secondary-container px-2 py-0.5 font-mono text-[12px] font-semibold text-on-secondary-container uppercase"
                 >
-                  ALL-TIME
+                  {{ i18n.t('history.allTime') }}
                 </span>
               </header>
 
@@ -152,11 +167,15 @@ interface ChartNode {
             <header class="flex items-center justify-between gap-2">
               <div class="flex flex-col">
                 <h2 class="font-label text-[12px] text-on-surface uppercase">
-                  {{ chartMode() === 'volume' ? 'TOTAL VOLUME' : 'LOAD TREND' }}
+                  {{
+                    chartMode() === 'volume'
+                      ? i18n.t('history.totalVolume')
+                      : i18n.t('history.loadTrend')
+                  }}
                 </h2>
                 <span class="font-mono text-[15px] font-bold text-primary tabular-nums">
                   {{ formatNumber(historyService.totalVolumeKg()) }} kg ·
-                  {{ historyService.totalSessions() }} stages
+                  {{ historyService.totalSessions() }} {{ i18n.t('history.stages') }}
                 </span>
               </div>
 
@@ -173,7 +192,7 @@ interface ChartNode {
                       : 'text-on-surface-variant'
                   "
                 >
-                  VOLUME
+                  {{ i18n.t('history.volumeTab') }}
                 </button>
                 <button
                   type="button"
@@ -185,7 +204,7 @@ interface ChartNode {
                       : 'text-on-surface-variant'
                   "
                 >
-                  CARICHI
+                  {{ i18n.t('history.loadsTab') }}
                 </button>
               </div>
             </header>
@@ -305,7 +324,7 @@ interface ChartNode {
                 }
               } @else {
                 <p class="font-body text-[12px] text-on-surface-variant">
-                  Nessun log disponibile per tracciare le progressioni.
+                  {{ i18n.t('history.noTrends') }}
                 </p>
               }
             }
@@ -314,7 +333,7 @@ interface ChartNode {
           <!-- 3. Completed Workout Stages Log -->
           <section aria-label="Completed Stages" class="flex flex-col gap-2">
             <h2 class="font-label text-[12px] text-on-surface-variant uppercase">
-              STAGE LOG ({{ historyService.sessions().length }})
+              {{ i18n.t('history.stageLog') }} ({{ historyService.sessions().length }})
             </h2>
 
             <div class="flex flex-col gap-2">
@@ -341,7 +360,7 @@ interface ChartNode {
                         class="font-mono text-[12px] font-semibold uppercase"
                         [class]="idx === 0 ? 'text-tertiary' : 'text-primary'"
                       >
-                        {{ splitLabel(item.splitType) }} · CLEARED
+                        {{ splitLabel(item.splitType) }} · {{ i18n.t('history.cleared') }}
                       </span>
                       <span class="truncate font-headline text-[15px] font-bold text-on-surface">
                         {{ item.workoutName }}
@@ -435,6 +454,7 @@ interface ChartNode {
 export class HistoryComponent implements OnInit {
   protected readonly historyService = inject(HistoryService);
   protected readonly workoutService = inject(WorkoutService);
+  protected readonly i18n = inject(I18nService);
 
   protected readonly chartMode = signal<'volume' | 'progression'>('volume');
   protected readonly selectedExerciseId = signal<string | null>(null);
@@ -577,7 +597,8 @@ export class HistoryComponent implements OnInit {
     if (!iso) {
       return '';
     }
-    return new Date(iso).toLocaleDateString('it-IT', {
+    const locale = this.i18n.lang() === 'en' ? 'en-US' : 'it-IT';
+    return new Date(iso).toLocaleDateString(locale, {
       day: 'numeric',
       month: 'short',
     });
@@ -587,7 +608,8 @@ export class HistoryComponent implements OnInit {
     if (!iso) {
       return '';
     }
-    return new Date(iso).toLocaleDateString('it-IT', {
+    const locale = this.i18n.lang() === 'en' ? 'en-US' : 'it-IT';
+    return new Date(iso).toLocaleDateString(locale, {
       day: 'numeric',
       month: 'numeric',
     });

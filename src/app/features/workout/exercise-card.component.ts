@@ -2,6 +2,7 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
+  inject,
   input,
   output,
   signal,
@@ -11,6 +12,7 @@ import {
   Exercise,
   ExerciseHistorySummary,
 } from '../../core/models';
+import { I18nService } from '../shared/i18n.service';
 
 export interface SetFieldChangeEvent {
   localId: string;
@@ -45,7 +47,7 @@ export interface SetFieldChangeEvent {
                   : 'text-primary'
             "
           >
-            WAVE {{ paddedWave() }} · {{ exercise().muscle_group }}
+            {{ i18n.t('workout.wave') }} {{ paddedWave() }} · {{ exercise().muscle_group }}
           </span>
           <h2 class="font-headline text-[18px] leading-6 font-bold text-on-surface">
             {{ exercise().name }}
@@ -65,7 +67,7 @@ export interface SetFieldChangeEvent {
             {{ exercise().target_reps }}
           </span>
           <span class="font-mono text-[10px] font-medium text-on-surface-variant tabular-nums">
-            REST {{ exercise().rest_seconds }}S
+            {{ i18n.t('workout.rest') }} {{ exercise().rest_seconds }}S
           </span>
         </div>
       </header>
@@ -78,7 +80,7 @@ export interface SetFieldChangeEvent {
           <span class="material-symbols-outlined text-[15px]" aria-hidden="true">
             upgrade
           </span>
-          <span>LVL UP · +2 / +2.5 KG</span>
+          <span>{{ i18n.t('workout.lvlUp') }}</span>
         </div>
       }
 
@@ -103,11 +105,11 @@ export interface SetFieldChangeEvent {
       <div
         class="mt-4 grid grid-cols-12 items-center gap-1.5 px-1 font-mono text-[11px] font-semibold tracking-wider text-on-surface-variant uppercase"
       >
-        <span class="col-span-2">Set</span>
-        <span class="col-span-2 text-center">Prev</span>
-        <span class="col-span-3 text-center">KG</span>
-        <span class="col-span-3 text-center">Reps</span>
-        <span class="col-span-2 text-right">OK</span>
+        <span class="col-span-2">{{ i18n.t('workout.set') }}</span>
+        <span class="col-span-2 text-center">{{ i18n.t('workout.prev') }}</span>
+        <span class="col-span-3 text-center">{{ i18n.t('workout.kg') }}</span>
+        <span class="col-span-3 text-center">{{ i18n.t('workout.reps') }}</span>
+        <span class="col-span-2 text-right">{{ i18n.t('workout.ok') }}</span>
       </div>
 
       <!-- Set Rows -->
@@ -253,7 +255,7 @@ export interface SetFieldChangeEvent {
           <span class="material-symbols-outlined text-[16px]" aria-hidden="true">
             add
           </span>
-          <span>ADD SET</span>
+          <span>{{ i18n.t('workout.addSet') }}</span>
         </button>
 
         @if (canRemoveExtraSet()) {
@@ -271,6 +273,8 @@ export interface SetFieldChangeEvent {
   `,
 })
 export class ExerciseCardComponent {
+  protected readonly i18n = inject(I18nService);
+
   readonly exercise = input.required<Exercise>();
   readonly sets = input.required<ActiveSetRow[]>();
   readonly history = input<ExerciseHistorySummary | undefined>(undefined);

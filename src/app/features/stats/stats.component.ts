@@ -13,6 +13,7 @@ import { HistoryService } from '../history/history.service';
 import { SmartImportModalComponent } from '../import/smart-import-modal.component';
 import { HudBottomNavComponent } from '../shared/hud-bottom-nav.component';
 import { HudHeaderComponent } from '../shared/hud-header.component';
+import { I18nService } from '../shared/i18n.service';
 import { computePlayerRpgProfile } from '../shared/rpg-stats.util';
 
 @Component({
@@ -26,7 +27,10 @@ import { computePlayerRpgProfile } from '../shared/rpg-stats.util';
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="relative flex min-h-dvh flex-col justify-between">
-      <app-hud-header title="AI COACH" [level]="rpgProfile().level" />
+      <app-hud-header
+        [title]="i18n.t('header.statsTitle')"
+        [level]="rpgProfile().level"
+      />
 
       <main class="relative z-10 flex flex-1 flex-col gap-4 px-4 pb-28">
         <!-- Import Confirmation Toast -->
@@ -45,48 +49,63 @@ import { computePlayerRpgProfile } from '../shared/rpg-stats.util';
           </div>
         }
 
-        <!-- 1. AI TACTICAL COACH Terminal Box -->
-        <article
-          class="flex w-full flex-col gap-3 rounded-md border border-primary/60 border-t-on-primary-container/70 bg-surface-container/80 p-4 shadow-[0_0_28px_rgba(6,182,212,0.16)] backdrop-blur-md"
-        >
-          <header
-            class="flex items-center justify-between gap-2 border-b border-outline-variant/70 pb-2.5"
-          >
-            <div class="flex items-center gap-2">
-              <span
-                class="h-2.5 w-2.5 rounded-sm bg-tertiary shadow-[0_0_8px_rgba(16,185,129,0.8)]"
-                aria-hidden="true"
-              ></span>
-              <h2 class="font-label text-[12px] text-primary uppercase">
-                AI TACTICAL COACH
-              </h2>
+        @if (historyService.isLoading() && historyService.sessions().length === 0) {
+          <div class="arcade-skeleton flex flex-col gap-3 rounded-md p-4">
+            <div class="flex items-center justify-between">
+              <div class="arcade-skeleton-line h-3.5 w-36 rounded-sm"></div>
+              <div class="arcade-skeleton-line h-3.5 w-16 rounded-sm"></div>
             </div>
-            <span class="font-mono text-[12px] font-semibold text-tertiary uppercase">
-              ONLINE
-            </span>
-          </header>
-
-          <div class="flex flex-col gap-2.5 font-mono">
-            <p class="font-mono text-[12px] font-medium text-secondary">
-              &gt; DOUBLE-PROGRESSION SCAN:
-            </p>
-            <p class="font-body text-[14px] leading-5 text-pretty text-on-surface">
-              {{ currentTip() }}
-            </p>
-            <div class="flex items-center justify-between pt-1">
-              <span class="font-mono text-[12px] font-semibold text-on-surface-variant tabular-nums">
-                READINESS: {{ readinessPct() }}%
-              </span>
-              <button
-                type="button"
-                (click)="cycleCoachTip()"
-                class="spring-interact min-h-12 rounded-sm border border-primary/50 bg-primary-container px-4 font-label text-[12px] text-on-primary-container uppercase hover:bg-primary hover:text-on-primary"
-              >
-                NEXT TIP
-              </button>
+            <div class="arcade-skeleton-line h-4 w-48 rounded-sm"></div>
+            <div class="arcade-skeleton-line h-14 w-full rounded-sm"></div>
+            <div class="flex items-center justify-between">
+              <div class="arcade-skeleton-line h-4 w-28 rounded-sm"></div>
+              <div class="arcade-skeleton-line h-10 w-24 rounded-sm"></div>
             </div>
           </div>
-        </article>
+        } @else {
+          <!-- 1. AI TACTICAL COACH Terminal Box -->
+          <article
+            class="flex w-full flex-col gap-3 rounded-md border border-primary/60 border-t-on-primary-container/70 bg-surface-container/80 p-4 shadow-[0_0_28px_rgba(6,182,212,0.16)] backdrop-blur-md"
+          >
+            <header
+              class="flex items-center justify-between gap-2 border-b border-outline-variant/70 pb-2.5"
+            >
+              <div class="flex items-center gap-2">
+                <span
+                  class="h-2.5 w-2.5 rounded-sm bg-tertiary shadow-[0_0_8px_rgba(16,185,129,0.8)]"
+                  aria-hidden="true"
+                ></span>
+                <h2 class="font-label text-[12px] text-primary uppercase">
+                  {{ i18n.t('stats.aiCoach') }}
+                </h2>
+              </div>
+              <span class="font-mono text-[12px] font-semibold text-tertiary uppercase">
+                {{ i18n.t('stats.online') }}
+              </span>
+            </header>
+
+            <div class="flex flex-col gap-2.5 font-mono">
+              <p class="font-mono text-[12px] font-medium text-secondary">
+                {{ i18n.t('stats.scanPrefix') }}
+              </p>
+              <p class="font-body text-[14px] leading-5 text-pretty text-on-surface">
+                {{ currentTip() }}
+              </p>
+              <div class="flex items-center justify-between pt-1">
+                <span class="font-mono text-[12px] font-semibold text-on-surface-variant tabular-nums">
+                  {{ i18n.t('stats.readiness') }}: {{ readinessPct() }}%
+                </span>
+                <button
+                  type="button"
+                  (click)="cycleCoachTip()"
+                  class="spring-interact min-h-12 rounded-sm border border-primary/50 bg-primary-container px-4 font-label text-[12px] text-on-primary-container uppercase hover:bg-primary hover:text-on-primary"
+                >
+                  {{ i18n.t('stats.nextTip') }}
+                </button>
+              </div>
+            </div>
+          </article>
+        }
 
         <!-- 2. '+ LOAD NEW CARTRIDGE' Plan Importer Card -->
         <article
@@ -94,13 +113,13 @@ import { computePlayerRpgProfile } from '../shared/rpg-stats.util';
         >
           <header class="flex flex-col gap-1">
             <span class="font-label text-[12px] text-accent-magenta uppercase">
-              + LOAD NEW CARTRIDGE
+              {{ i18n.t('stats.loadCartridge') }}
             </span>
             <h2 class="font-headline text-[18px] leading-6 font-bold text-on-surface">
-              Import Training Plan
+              {{ i18n.t('stats.importTitle') }}
             </h2>
             <p class="font-body text-[12px] text-on-surface-variant">
-              Convert spreadsheets, PDFs, or whiteboard photos into arcade stages.
+              {{ i18n.t('stats.importDesc') }}
             </p>
           </header>
 
@@ -149,7 +168,7 @@ import { computePlayerRpgProfile } from '../shared/rpg-stats.util';
                 photo_camera
               </span>
               <span class="font-mono text-[12px] font-semibold uppercase">
-                PHOTO
+                {{ i18n.t('stats.photo') }}
               </span>
             </button>
           </div>
@@ -163,10 +182,10 @@ import { computePlayerRpgProfile } from '../shared/rpg-stats.util';
           >
             <div class="flex flex-col">
               <span class="font-mono text-[12px] font-semibold text-primary uppercase">
-                LOADOUT
+                {{ i18n.t('stats.loadout') }}
               </span>
               <span class="font-headline text-[15px] font-bold text-on-surface">
-                Stats &amp; Gear
+                {{ i18n.t('stats.statsGear') }}
               </span>
             </div>
             <span
@@ -183,10 +202,10 @@ import { computePlayerRpgProfile } from '../shared/rpg-stats.util';
           >
             <div class="flex flex-col">
               <span class="font-mono text-[12px] font-semibold text-secondary uppercase">
-                RECORDS
+                {{ i18n.t('stats.records') }}
               </span>
               <span class="font-headline text-[15px] font-bold text-on-surface">
-                High Scores
+                {{ i18n.t('stats.highScores') }}
               </span>
             </div>
             <span
@@ -213,6 +232,7 @@ import { computePlayerRpgProfile } from '../shared/rpg-stats.util';
 export class StatsComponent implements OnInit {
   protected readonly workoutService = inject(WorkoutService);
   protected readonly historyService = inject(HistoryService);
+  protected readonly i18n = inject(I18nService);
 
   protected readonly showImportModal = signal(false);
   protected readonly importSuccessMessage = signal<string | null>(null);
@@ -232,6 +252,7 @@ export class StatsComponent implements OnInit {
   });
 
   protected readonly coachTips = computed<string[]>(() => {
+    const isEn = this.i18n.lang() === 'en';
     const tips: string[] = [];
     const trends = this.historyService.exerciseTrends();
     const sessions = this.historyService.sessions();
@@ -242,7 +263,9 @@ export class StatsComponent implements OnInit {
       const top = trends[0];
       const latest = top.points[top.points.length - 1];
       tips.push(
-        `${top.exerciseName} peaked at ${top.personalBestKg} kg (last session: ${latest?.maxWeightKg ?? top.personalBestKg} kg). Complete all target reps across working sets to trigger +2.5 kg double progression.`
+        isEn
+          ? `${top.exerciseName} peaked at ${top.personalBestKg} kg (last session: ${latest?.maxWeightKg ?? top.personalBestKg} kg). Complete all target reps across working sets to trigger +2.5 kg double progression.`
+          : `${top.exerciseName} ha raggiunto ${top.personalBestKg} kg di massimale (ultima seduta: ${latest?.maxWeightKg ?? top.personalBestKg} kg). Completa tutte le reps target nelle serie di lavoro per sbloccare +2.5 kg.`
       );
     }
 
@@ -250,7 +273,9 @@ export class StatsComponent implements OnInit {
       const totalVol = this.historyService.totalVolumeKg().toLocaleString('en-US');
       const avgDur = this.historyService.avgDurationMinutes();
       tips.push(
-        `Logged ${sessions.length} cleared stages for ${totalVol} kg total volume${avgDur > 0 ? ` (avg ${avgDur} min)` : ''}. Keep rest intervals crisp to maintain neural output.`
+        isEn
+          ? `Logged ${sessions.length} cleared stages for ${totalVol} kg total volume${avgDur > 0 ? ` (avg ${avgDur} min)` : ''}. Keep rest intervals crisp to maintain neural output.`
+          : `Registrate ${sessions.length} sessioni completate per ${totalVol} kg di volume totale${avgDur > 0 ? ` (media ${avgDur} min)` : ''}. Mantieni recuperi precisi per preservare la spinta neurale.`
       );
     }
 
@@ -258,16 +283,22 @@ export class StatsComponent implements OnInit {
       const recId = this.workoutService.recommendedWorkoutId();
       const nextWorkout = workouts.find((w) => w.id === recId) ?? workouts[0];
       tips.push(
-        `Weekly cadence: ${weeklyCount}/3 missions complete. Next queued stage is "${nextWorkout.name}" (${nextWorkout.exercises.length} exercises).`
+        isEn
+          ? `Weekly cadence: ${weeklyCount}/3 missions complete. Next queued stage is "${nextWorkout.name}" (${nextWorkout.exercises.length} exercises).`
+          : `Ritmo settimanale: ${weeklyCount}/3 missioni completate. Prossima scheda consigliata: "${nextWorkout.name}" (${nextWorkout.exercises.length} esercizi).`
       );
     }
 
     if (tips.length === 0) {
       tips.push(
-        'No telemetry archived yet. Clear your first Arcade mission from the Home HUD to unlock live double-progression scans and PR tracking.'
+        isEn
+          ? 'No telemetry archived yet. Clear your first Arcade mission from the Home HUD to unlock live double-progression scans and PR tracking.'
+          : 'Nessuna telemetria archiviata. Completa la prima missione da Arcade per sbloccare la scansione doppia progressione e i record personali.'
       );
       tips.push(
-        'Use Smart Import (+ LOAD NEW CARTRIDGE) to convert PDF, Excel/CSV, or whiteboard photos into playable workout stages.'
+        isEn
+          ? 'Use Smart Import (+ LOAD NEW CARTRIDGE) to convert PDF, Excel/CSV, or whiteboard photos into playable workout stages.'
+          : 'Usa Smart Import (+ CARICA NUOVA CARTUCCIA) per convertire PDF, Excel/CSV o foto in nuove schede.'
       );
     }
 
@@ -295,7 +326,9 @@ export class StatsComponent implements OnInit {
   protected onWorkoutImported(created: Workout): void {
     this.showImportModal.set(false);
     this.importSuccessMessage.set(
-      `Cartridge "${created.name}" salvata su Supabase!`
+      this.i18n.lang() === 'en'
+        ? `Cartridge "${created.name}" saved to Supabase!`
+        : `Scheda "${created.name}" salvata su Supabase!`
     );
     void this.workoutService.loadWorkoutsAndHistory();
   }

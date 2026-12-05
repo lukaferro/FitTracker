@@ -1,5 +1,8 @@
 <div class="relative isolate min-h-dvh overflow-x-clip bg-surface text-on-surface font-body antialiased selection:bg-primary selection:text-on-primary">
-  <div class="arcade-grid-bg relative mx-auto min-h-dvh max-w-md bg-surface">
+  <div
+    class="arcade-grid-bg relative mx-auto min-h-dvh max-w-md bg-surface"
+    [class.ambient-grid-glitch-active]="ambientGlitch.isGridGlitching()"
+  >
     <!-- Subtle CRT Scanline & Digital Noise Atmosphere -->
     <div aria-hidden="true" class="crt-scanlines pointer-events-none fixed inset-0 z-50 mx-auto max-w-md"></div>
     <div aria-hidden="true" class="crt-noise pointer-events-none fixed inset-0 z-50 mx-auto max-w-md"></div>

@@ -7,6 +7,7 @@ import {
   signal,
 } from '@angular/core';
 import { SPLIT_META, SplitType, Workout } from '../../core/models';
+import { I18nService } from '../shared/i18n.service';
 import {
   ImportedExerciseDraft,
   ImportedWorkoutDraft,
@@ -31,13 +32,13 @@ import {
         >
           <div>
             <span class="font-mono text-[11px] font-semibold tracking-wider text-accent-magenta uppercase">
-              + LOAD NEW CARTRIDGE
+              {{ i18n.t('stats.loadCartridge') }}
             </span>
             <h2
               id="smart-import-title"
               class="mt-0.5 font-headline text-[18px] font-bold text-on-surface"
             >
-              Nuova Scheda da File / Foto
+              {{ i18n.t('import.modalTitle') }}
             </h2>
           </div>
 
@@ -78,7 +79,7 @@ import {
               <span class="material-symbols-outlined text-[18px]" aria-hidden="true">
                 photo_camera
               </span>
-              <span>Foto Scheda</span>
+              <span>{{ i18n.t('import.photoBtn') }}</span>
               <input
                 type="file"
                 accept="image/*"
@@ -96,7 +97,7 @@ import {
               (click)="showPasteArea.set(!showPasteArea())"
               class="font-mono text-[11px] font-semibold tracking-wider text-primary uppercase underline-offset-4 hover:underline"
             >
-              {{ showPasteArea() ? '− Nascondi incolla testo' : '+ Oppure incolla testo scheda' }}
+              {{ showPasteArea() ? i18n.t('import.hidePaste') : i18n.t('import.showPaste') }}
             </button>
 
             @if (showPasteArea()) {
@@ -113,7 +114,7 @@ import {
                   (click)="parsePastedText()"
                   class="spring-interact mt-2 min-h-12 w-full rounded-sm border border-primary/50 bg-primary-container font-label text-[12px] font-bold tracking-wider text-on-primary-container uppercase"
                 >
-                  ANALIZZA TESTO
+                  {{ i18n.t('import.analyzeText') }}
                 </button>
               </div>
             }
@@ -145,7 +146,7 @@ import {
           <div class="mt-4 space-y-3">
             <div>
               <label class="block font-mono text-[11px] font-semibold tracking-wider text-on-surface-variant uppercase">
-                Nome Scheda
+                {{ i18n.t('import.planName') }}
               </label>
               <input
                 type="text"
@@ -159,7 +160,7 @@ import {
             <!-- Split Selector Pills -->
             <div>
               <span class="block font-mono text-[11px] font-semibold tracking-wider text-on-surface-variant uppercase">
-                Split Rotazione
+                {{ i18n.t('import.split') }}
               </span>
               <div class="mt-1.5 grid grid-cols-3 gap-2">
                 @for (split of splitOptions; track split) {
@@ -187,7 +188,7 @@ import {
 
             <div>
               <label class="block font-mono text-[11px] font-semibold tracking-wider text-on-surface-variant uppercase">
-                Descrizione (opzionale)
+                {{ i18n.t('import.description') }}
               </label>
               <input
                 type="text"
@@ -203,14 +204,14 @@ import {
           <div class="mt-5">
             <div class="mb-2 flex items-center justify-between">
               <span class="font-mono text-[11px] font-semibold tracking-wider text-on-surface-variant uppercase">
-                Esercizi ({{ draft().exercises.length }})
+                {{ i18n.t('import.exercises') }} ({{ draft().exercises.length }})
               </span>
               <button
                 type="button"
                 (click)="addExerciseRow()"
                 class="spring-interact rounded-sm border border-tertiary/50 bg-tertiary-container/60 px-3 py-1.5 font-mono text-[11px] font-bold tracking-wider text-tertiary uppercase"
               >
-                + AGGIUNGI
+                {{ i18n.t('import.addExercise') }}
               </button>
             </div>
 
@@ -290,7 +291,7 @@ import {
             (click)="closeModal()"
             class="spring-interact min-h-12 rounded-sm border border-outline-variant bg-surface-container px-4 font-label text-[12px] font-bold text-on-surface-variant uppercase"
           >
-            CANCEL
+            {{ i18n.t('import.cancel') }}
           </button>
 
           <button
@@ -300,9 +301,9 @@ import {
             class="spring-interact min-h-12 flex-1 rounded-sm bg-primary px-4 font-label text-[12px] font-bold tracking-wider text-on-primary uppercase shadow-[0_0_20px_rgba(6,182,212,0.35)] disabled:opacity-60"
           >
             @if (isSaving()) {
-              SAVING...
+              {{ i18n.t('import.saving') }}
             } @else {
-              SAVE CARTRIDGE
+              {{ i18n.t('import.saveCartridge') }}
             }
           </button>
         </div>
@@ -313,6 +314,7 @@ import {
 export class SmartImportModalComponent {
   private readonly importService = inject(PlanImportService);
   private readonly destroyRef = inject(DestroyRef);
+  protected readonly i18n = inject(I18nService);
 
   readonly closed = output<void>();
   readonly imported = output<Workout>();

@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
 import { TimerService } from '../../core/services/timer.service';
+import { I18nService } from '../shared/i18n.service';
 
 @Component({
   selector: 'app-rest-timer-bar',
@@ -29,11 +30,11 @@ import { TimerService } from '../../core/services/timer.service';
                   [class]="urgent ? 'text-primary' : 'text-secondary'"
                 >
                   @if (timer.isPaused()) {
-                    PAUSED
+                    {{ i18n.t('timer.paused') }}
                   } @else if (urgent) {
-                    GO!
+                    {{ i18n.t('timer.go') }}
                   } @else {
-                    REST
+                    {{ i18n.t('timer.rest') }}
                   }
                 </span>
                 <span
@@ -114,6 +115,7 @@ import { TimerService } from '../../core/services/timer.service';
 })
 export class RestTimerBarComponent {
   protected readonly timer = inject(TimerService);
+  protected readonly i18n = inject(I18nService);
   protected readonly segmentIndices = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
 
   protected readonly litSegments = computed(() => {

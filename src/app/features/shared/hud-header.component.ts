@@ -1,5 +1,7 @@
-import { ChangeDetectionStrategy, Component, input } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject, input } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { AmbientGlitchService } from './ambient-glitch.service';
+import { I18nService } from './i18n.service';
 import { LfLogoComponent } from './lf-logo.component';
 
 @Component({
@@ -16,8 +18,9 @@ import { LfLogoComponent } from './lf-logo.component';
         <div class="flex min-w-0 flex-col gap-0.5">
           <span
             class="font-mono text-xs font-semibold tracking-wider text-primary uppercase tabular-nums"
+            [class.ambient-glitch-active]="ambientGlitch.isTitleGlitching()"
           >
-            {{ subtitle() ?? 'PLAYER 1 · LVL ' + level() }}
+            {{ subtitle() ?? i18n.t('header.player') + ' · LVL ' + level() }}
           </span>
           <h1
             class="font-display truncate text-[22px] leading-7 font-bold tracking-tight text-on-surface"
@@ -29,6 +32,18 @@ import { LfLogoComponent } from './lf-logo.component';
 
       <div class="flex shrink-0 items-center gap-2">
         <ng-content />
+
+        <!-- Quick IT / EN Language Toggle -->
+        <button
+          type="button"
+          (click)="i18n.toggleLang()"
+          [attr.aria-label]="
+            i18n.lang() === 'it' ? 'Switch language to English' : 'Cambia lingua in Italiano'
+          "
+          class="spring-interact inline-flex min-h-12 min-w-11 items-center justify-center rounded-sm border border-outline-variant/80 bg-surface-container/80 px-2 font-mono text-[12px] font-bold tracking-wider text-primary uppercase backdrop-blur-md hover:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+        >
+          {{ i18n.lang().toUpperCase() }}
+        </button>
 
         @if (rightBadge(); as badge) {
           <span
@@ -54,6 +69,9 @@ import { LfLogoComponent } from './lf-logo.component';
   `,
 })
 export class HudHeaderComponent {
+  protected readonly i18n = inject(I18nService);
+  protected readonly ambientGlitch = inject(AmbientGlitchService);
+
   readonly title = input.required<string>();
   readonly level = input<number>(1);
   readonly subtitle = input<string | null>(null);

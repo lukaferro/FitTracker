@@ -425,9 +425,93 @@ body {
     animation: none;
   }
 
-  .spring-interact:active {
+  .spring-interact:active,
+  .ambient-glitch-active,
+  .ambient-grid-glitch-active,
+  .arcade-skeleton::after {
     animation: none;
   }
+}
+
+/* =========================================================
+   Ambient 1-Frame CRT Glitch & Arcade Wireframe Skeletons
+   ========================================================= */
+
+@keyframes ambient-frame-glitch {
+  0% {
+    transform: translate3d(-1.5px, 0, 0);
+    text-shadow:
+      -1.5px 0 rgba(6, 182, 212, 0.9),
+      1.5px 0 rgba(236, 72, 153, 0.9);
+  }
+  50% {
+    transform: translate3d(1.5px, 0, 0);
+    text-shadow:
+      1.5px 0 rgba(6, 182, 212, 0.8),
+      -1.5px 0 rgba(236, 72, 153, 0.8);
+  }
+  100% {
+    transform: translate3d(0, 0, 0);
+    text-shadow: none;
+  }
+}
+
+@keyframes grid-flicker-glitch {
+  0% {
+    filter: brightness(1.12) contrast(1.06);
+    transform: translate3d(-1px, 0, 0);
+  }
+  50% {
+    filter: brightness(0.95) hue-rotate(8deg);
+    transform: translate3d(1px, 0, 0);
+  }
+  100% {
+    filter: none;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes arcade-shimmer {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+.ambient-glitch-active {
+  animation: ambient-frame-glitch 85ms steps(2, end) forwards;
+}
+
+.ambient-grid-glitch-active {
+  animation: grid-flicker-glitch 90ms steps(2, end) forwards;
+}
+
+.arcade-skeleton {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid rgba(6, 182, 212, 0.25);
+  background: rgba(11, 14, 23, 0.82);
+}
+
+.arcade-skeleton::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    110deg,
+    transparent 20%,
+    rgba(6, 182, 212, 0.14) 50%,
+    transparent 80%
+  );
+  animation: arcade-shimmer 1.6s ease-in-out infinite;
+  pointer-events: none;
+}
+
+.arcade-skeleton-line {
+  border: 1px solid rgba(6, 182, 212, 0.2);
+  background: rgba(25, 31, 50, 0.72);
 }
 
 /* Hide number input spinners for fast gym entry */

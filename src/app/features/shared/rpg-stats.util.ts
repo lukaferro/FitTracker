@@ -23,10 +23,12 @@ export interface GearItem {
   bonusLabel: string;
   icon: string;
   defaultEquipped: boolean;
+  isCustom?: boolean;
 }
 
 export interface CharacterStorageState {
   equippedGearIds: string[];
+  customGear: GearItem[];
 }
 
 export const CHARACTER_STORAGE_KEY = 'fittracker_character_gear_v1';
@@ -186,6 +188,7 @@ export function readCharacterStorageState(): CharacterStorageState {
   );
   const fallback: CharacterStorageState = {
     equippedGearIds: defaultEquipped,
+    customGear: [],
   };
 
   if (typeof localStorage === 'undefined') {
@@ -201,7 +204,19 @@ export function readCharacterStorageState(): CharacterStorageState {
     const equippedGearIds = Array.isArray(parsed.equippedGearIds)
       ? parsed.equippedGearIds.filter((id): id is string => typeof id === 'string')
       : defaultEquipped;
-    return { equippedGearIds };
+    const customGear = Array.isArray(parsed.customGear)
+      ? parsed.customGear
+          .filter(
+            (item): item is GearItem =>
+              Boolean(item) &&
+              typeof item.id === 'string' &&
+              typeof item.name === 'string' &&
+              typeof item.bonusLabel === 'string' &&
+              typeof item.icon === 'string'
+          )
+          .map((item) => ({ ...item, isCustom: true }))
+      : [];
+    return { equippedGearIds, customGear };
   } catch {
     return fallback;
   }

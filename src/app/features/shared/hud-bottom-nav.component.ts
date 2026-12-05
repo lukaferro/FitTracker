@@ -1,5 +1,6 @@
-import { ChangeDetectionStrategy, Component } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { RouterLink, RouterLinkActive } from '@angular/router';
+import { I18nService } from './i18n.service';
 
 @Component({
   selector: 'app-hud-bottom-nav',
@@ -27,7 +28,7 @@ import { RouterLink, RouterLinkActive } from '@angular/router';
             videogame_asset
           </span>
           <span class="font-mono text-[12px] font-semibold tracking-wider uppercase">
-            ARCADE
+            {{ i18n.t('nav.arcade') }}
           </span>
         </a>
 
@@ -46,7 +47,7 @@ import { RouterLink, RouterLinkActive } from '@angular/router';
             monitoring
           </span>
           <span class="font-mono text-[12px] font-semibold tracking-wider uppercase">
-            STATS
+            {{ i18n.t('nav.stats') }}
           </span>
         </a>
 
@@ -65,7 +66,7 @@ import { RouterLink, RouterLinkActive } from '@angular/router';
             leaderboard
           </span>
           <span class="font-mono text-[12px] font-semibold tracking-wider uppercase">
-            SCORES
+            {{ i18n.t('nav.scores') }}
           </span>
         </a>
       </div>
@@ -73,6 +74,7 @@ import { RouterLink, RouterLinkActive } from '@angular/router';
   `,
 })
 export class HudBottomNavComponent {
+  protected readonly i18n = inject(I18nService);
   protected readonly fillOn = "'FILL' 1";
   protected readonly fillOff = "'FILL' 0";
 }

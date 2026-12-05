@@ -18,6 +18,7 @@ import { HistoryService } from '../history/history.service';
 import { SmartImportModalComponent } from '../import/smart-import-modal.component';
 import { HudBottomNavComponent } from '../shared/hud-bottom-nav.component';
 import { HudHeaderComponent } from '../shared/hud-header.component';
+import { I18nService } from '../shared/i18n.service';
 import {
   computePlayerRpgProfile,
   estimateWorkoutXp,
@@ -35,7 +36,10 @@ const WEEKLY_SESSION_TARGET = 3;
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="relative flex min-h-dvh flex-col justify-between">
-      <app-hud-header title="LEVEL UP" [level]="rpgProfile().level">
+      <app-hud-header
+        [title]="i18n.t('header.homeTitle')"
+        [level]="rpgProfile().level"
+      >
         @if (!workoutService.isOnline() || workoutService.pendingSyncCount() > 0) {
           <span
             class="inline-flex items-center gap-1.5 rounded-sm border border-secondary/50 bg-secondary-container/70 px-2 py-1 font-mono text-[11px] font-semibold tracking-wider text-on-secondary-container uppercase tabular-nums"
@@ -44,9 +48,9 @@ const WEEKLY_SESSION_TARGET = 3;
               class="h-1.5 w-1.5 rounded-full bg-secondary animate-pulse"
             ></span>
             @if (!workoutService.isOnline()) {
-              OFFLINE
+              {{ i18n.t('home.offline') }}
             } @else {
-              SYNC {{ workoutService.pendingSyncCount() }}
+              {{ i18n.t('home.sync') }} {{ workoutService.pendingSyncCount() }}
             }
           </span>
         }
@@ -83,14 +87,15 @@ const WEEKLY_SESSION_TARGET = 3;
                 <span
                   class="font-label text-[11px] tracking-wider text-primary uppercase"
                 >
-                  ACTIVE MISSION
+                  {{ i18n.t('home.activeMission') }}
                 </span>
               </div>
               <p class="mt-0.5 truncate font-headline text-[16px] font-bold text-on-surface">
                 {{ inProgress.name }}
               </p>
               <p class="font-mono text-[12px] text-on-surface-variant tabular-nums">
-                STARTED {{ formatSessionTime(workoutService.activeSession()?.started_at) }}
+                {{ i18n.t('home.started') }}
+                {{ formatSessionTime(workoutService.activeSession()?.started_at) }}
               </p>
             </div>
 
@@ -99,7 +104,7 @@ const WEEKLY_SESSION_TARGET = 3;
               (click)="openWorkout(inProgress.id)"
               class="spring-interact min-h-12 shrink-0 rounded-sm bg-primary px-4 font-label text-[12px] font-bold tracking-wider text-on-primary uppercase shadow-[0_0_18px_rgba(6,182,212,0.4)] hover:bg-on-primary-container"
             >
-              RESUME
+              {{ i18n.t('home.resume') }}
             </button>
           </section>
         }
@@ -115,19 +120,49 @@ const WEEKLY_SESSION_TARGET = 3;
               (click)="reload()"
               class="spring-interact mt-3 min-h-12 rounded-sm border border-error/50 bg-on-error/60 px-4 font-label text-xs font-bold tracking-wider text-error uppercase"
             >
-              RETRY
+              {{ i18n.t('home.retry') }}
             </button>
           </div>
         }
 
-        <!-- Loading Skeleton -->
+        <!-- Arcade Wireframe Shimmer Skeleton Loaders -->
         @if (workoutService.isLoading() && workoutService.workouts().length === 0) {
-          <div class="flex flex-col gap-4">
-            <div class="h-36 animate-pulse rounded-md border border-outline-variant/60 bg-surface-container/70"></div>
-            <div class="h-64 animate-pulse rounded-md border border-outline-variant/60 bg-surface-container/70"></div>
+          <div class="flex flex-col gap-4" aria-label="Loading workouts">
+            <div class="arcade-skeleton flex flex-col gap-3 rounded-md p-4">
+              <div class="flex items-center justify-between">
+                <div class="arcade-skeleton-line h-3.5 w-28 rounded-sm"></div>
+                <div class="arcade-skeleton-line h-4 w-20 rounded-sm"></div>
+              </div>
+              <div class="grid grid-cols-10 gap-1">
+                @for (idx of segmentIndices; track idx) {
+                  <div class="arcade-skeleton-line h-5 rounded-sm"></div>
+                }
+              </div>
+              <div class="flex justify-between pt-1">
+                <div class="arcade-skeleton-line h-4 w-24 rounded-sm"></div>
+                <div class="arcade-skeleton-line h-4 w-24 rounded-sm"></div>
+              </div>
+            </div>
+
+            <div class="arcade-skeleton flex flex-col gap-4 rounded-md p-5">
+              <div class="flex items-start justify-between">
+                <div class="flex flex-col gap-2">
+                  <div class="arcade-skeleton-line h-3 w-36 rounded-sm"></div>
+                  <div class="arcade-skeleton-line h-5 w-44 rounded-sm"></div>
+                </div>
+                <div class="arcade-skeleton-line h-6 w-16 rounded-sm"></div>
+              </div>
+              <div class="grid grid-cols-3 gap-2">
+                <div class="arcade-skeleton-line h-16 rounded-sm"></div>
+                <div class="arcade-skeleton-line h-16 rounded-sm"></div>
+                <div class="arcade-skeleton-line h-16 rounded-sm"></div>
+              </div>
+              <div class="arcade-skeleton-line h-12 w-full rounded-sm"></div>
+            </div>
+
             <div class="grid grid-cols-2 gap-3">
-              <div class="h-28 animate-pulse rounded-md border border-outline-variant/60 bg-surface-container/70"></div>
-              <div class="h-28 animate-pulse rounded-md border border-outline-variant/60 bg-surface-container/70"></div>
+              <div class="arcade-skeleton h-28 rounded-md p-4"></div>
+              <div class="arcade-skeleton h-28 rounded-md p-4"></div>
             </div>
           </div>
         } @else {
@@ -142,7 +177,7 @@ const WEEKLY_SESSION_TARGET = 3;
                   aria-hidden="true"
                 ></span>
                 <h2 class="font-label text-[12px] tracking-wider text-on-surface uppercase">
-                  WEEKLY HP
+                  {{ i18n.t('home.weeklyHp') }}
                 </h2>
               </div>
               <span class="font-mono text-[16px] font-bold text-primary tabular-nums">
@@ -177,7 +212,7 @@ const WEEKLY_SESSION_TARGET = 3;
             <div class="grid grid-cols-2 gap-2 border-t border-outline-variant/60 pt-2">
               <div class="flex flex-col">
                 <span class="font-mono text-[12px] font-semibold tracking-wider text-on-surface-variant uppercase">
-                  VOLUME
+                  {{ i18n.t('home.volume') }}
                 </span>
                 <span class="font-mono text-[16px] font-bold text-on-surface tabular-nums">
                   {{ formatNumber(weeklyVolumeKg()) }} kg
@@ -185,7 +220,7 @@ const WEEKLY_SESSION_TARGET = 3;
               </div>
               <div class="flex flex-col text-right">
                 <span class="font-mono text-[12px] font-semibold tracking-wider text-on-surface-variant uppercase">
-                  HIGH SCORE
+                  {{ i18n.t('home.highScore') }}
                 </span>
                 <span class="font-mono text-[16px] font-bold text-secondary tabular-nums">
                   +{{ formatNumber(rpgProfile().totalXp) }} XP
@@ -194,8 +229,8 @@ const WEEKLY_SESSION_TARGET = 3;
             </div>
           </article>
 
-          <!-- 2. Bold 'INSERT COIN / START MISSION' Hero Card -->
-          @if (recommendedWorkout(); as hero) {
+          <!-- 2. Bold 'INSERT COIN / START MISSION' Hero Card + Daily Split Switcher -->
+          @if (activeHeroWorkout(); as hero) {
             @let heroInProgress = workoutService.activeSession()?.workout_id === hero.id;
             <article
               [attr.data-split]="hero.split_type"
@@ -210,24 +245,95 @@ const WEEKLY_SESSION_TARGET = 3;
               <header class="flex items-start justify-between gap-3">
                 <div class="flex min-w-0 flex-col gap-1">
                   <span class="font-label text-[12px] tracking-wider text-secondary uppercase">
-                    INSERT COIN · {{ getSplitShortLabel(hero.split_type) }}
+                    {{ i18n.t('home.insertCoin') }} · {{ getSplitShortLabel(hero.split_type) }}
                   </span>
                   <h2 class="font-headline text-[18px] leading-6 font-bold text-on-surface">
                     {{ hero.name }}
                   </h2>
                   <p class="font-body text-[12px] text-on-surface-variant">
-                    {{ hero.exercises.length }} exercises
+                    {{ hero.exercises.length }} {{ i18n.t('home.exercises') }}
                     @if (getUniqueMuscleGroups(hero).length > 0) {
                       · {{ getUniqueMuscleGroups(hero).slice(0, 3).join(', ') }}
                     }
                   </p>
                 </div>
-                <span
-                  class="shrink-0 rounded-sm border border-accent-magenta/60 bg-magenta-container px-2 py-1 font-mono text-[12px] font-semibold text-on-magenta-container uppercase tabular-nums"
-                >
-                  +{{ estimateXp(hero) }} XP
-                </span>
+
+                <div class="flex shrink-0 flex-col items-end gap-1.5">
+                  <span
+                    class="rounded-sm border border-accent-magenta/60 bg-magenta-container px-2 py-1 font-mono text-[12px] font-semibold text-on-magenta-container uppercase tabular-nums"
+                  >
+                    +{{ estimateXp(hero) }} XP
+                  </span>
+
+                  @if (workoutService.workouts().length > 1) {
+                    <button
+                      type="button"
+                      (click)="showSplitSwitcher.set(!showSplitSwitcher())"
+                      class="spring-interact inline-flex min-h-8 items-center gap-1 rounded-sm border border-outline-variant bg-surface-container-low px-2 py-1 font-mono text-[10px] font-semibold tracking-wider text-primary uppercase hover:border-primary"
+                    >
+                      <span class="material-symbols-outlined text-[14px]" aria-hidden="true">
+                        swap_horiz
+                      </span>
+                      <span>
+                        {{
+                          showSplitSwitcher()
+                            ? i18n.t('home.closeSwitcher')
+                            : i18n.t('home.switchSplit')
+                        }}
+                      </span>
+                    </button>
+                  }
+                </div>
               </header>
+
+              <!-- Flexible Daily Split Switcher Drawer -->
+              @if (showSplitSwitcher()) {
+                <div
+                  class="flex flex-col gap-2 rounded-sm border border-primary/40 bg-surface-container-low/95 p-3"
+                >
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="font-mono text-[11px] font-semibold text-on-surface-variant">
+                      {{ i18n.t('home.chooseSplitHint') }}
+                    </span>
+                    @if (selectedWorkoutId() !== null) {
+                      <button
+                        type="button"
+                        (click)="resetSplitSelection()"
+                        class="spring-interact rounded-sm border border-secondary/50 bg-secondary-container/60 px-2 py-0.5 font-mono text-[10px] font-bold text-secondary uppercase"
+                      >
+                        {{ i18n.t('home.autoRecommended') }}
+                      </button>
+                    }
+                  </div>
+
+                  <div class="flex flex-wrap gap-1.5">
+                    @for (w of workoutService.workouts(); track w.id) {
+                      @let isChosen = hero.id === w.id;
+                      @let isRec = workoutService.recommendedWorkoutId() === w.id;
+                      <button
+                        type="button"
+                        (click)="selectSplit(w.id)"
+                        class="spring-interact flex min-h-10 items-center gap-1.5 rounded-sm border px-2.5 py-1.5 font-mono text-[11px] font-bold uppercase"
+                        [class]="
+                          isChosen
+                            ? 'border-primary bg-primary-container text-primary'
+                            : 'border-outline-variant bg-surface-container text-on-surface-variant hover:border-primary/60 hover:text-on-surface'
+                        "
+                      >
+                        <span>{{ getSplitShortLabel(w.split_type) }}</span>
+                        <span class="font-body text-[11px] font-normal normal-case">
+                          · {{ w.name }}
+                        </span>
+                        @if (isRec) {
+                          <span class="rounded-sm bg-secondary-container px-1 text-[9px] text-secondary">
+                            {{ i18n.t('home.recommended') }}
+                          </span>
+                        }
+                      </button>
+                    }
+                  </div>
+                </div>
+              }
 
               <!-- Mission Exercise Preview (First 3 Exercises) -->
               @if (hero.exercises.length > 0) {
@@ -263,7 +369,13 @@ const WEEKLY_SESSION_TARGET = 3;
                   >
                     play_arrow
                   </span>
-                  <span>{{ heroInProgress ? 'RESUME MISSION' : 'START MISSION' }}</span>
+                  <span>
+                    {{
+                      heroInProgress
+                        ? i18n.t('home.resumeMission')
+                        : i18n.t('home.startMission')
+                    }}
+                  </span>
                 </button>
               </footer>
             </article>
@@ -273,17 +385,17 @@ const WEEKLY_SESSION_TARGET = 3;
               class="flex flex-col items-center gap-3 rounded-md border border-outline-variant/80 bg-surface-container/80 p-6 text-center backdrop-blur-md"
             >
               <span class="font-label text-[12px] text-secondary uppercase">
-                NO CARTRIDGES FOUND
+                {{ i18n.t('home.noCartridges') }}
               </span>
               <p class="font-body text-[14px] text-on-surface-variant">
-                Importa la tua prima scheda da PDF, Excel o foto per iniziare.
+                {{ i18n.t('home.noCartridgesDesc') }}
               </p>
               <button
                 type="button"
                 (click)="showImportModal.set(true)"
                 class="spring-interact min-h-12 rounded-sm bg-primary px-6 font-label text-[13px] font-bold tracking-wider text-on-primary uppercase"
               >
-                + LOAD CARTRIDGE
+                {{ i18n.t('home.loadCartridge') }}
               </button>
             </article>
           }
@@ -293,10 +405,10 @@ const WEEKLY_SESSION_TARGET = 3;
             <section aria-label="Arcade Cartridges" class="flex flex-col gap-2">
               <div class="flex items-center justify-between">
                 <h2 class="font-label text-[12px] tracking-wider text-on-surface-variant uppercase">
-                  SELECT CARTRIDGE
+                  {{ i18n.t('home.selectCartridge') }}
                 </h2>
                 <span class="font-mono text-[12px] font-semibold text-accent-magenta uppercase">
-                  {{ otherWorkouts().length + 1 }}P READY
+                  {{ otherWorkouts().length + 1 }}P {{ i18n.t('home.ready') }}
                 </span>
               </div>
 
@@ -320,7 +432,11 @@ const WEEKLY_SESSION_TARGET = 3;
                         class="font-mono text-[12px] font-semibold uppercase"
                         [class]="isMagenta ? 'text-accent-magenta' : 'text-secondary'"
                       >
-                        {{ isInProgress ? 'LIVE' : 'CART-' + cartCode(idx) }}
+                        {{
+                          isInProgress
+                            ? i18n.t('home.live')
+                            : 'CART-' + cartCode(idx)
+                        }}
                       </span>
                       <span
                         class="font-mono text-[12px] font-semibold tabular-nums"
@@ -349,7 +465,7 @@ const WEEKLY_SESSION_TARGET = 3;
           <div class="flex items-center justify-between gap-3 rounded-md border border-outline-variant/70 bg-surface-container-low/80 px-3.5 py-2.5">
             <div class="min-w-0">
               <span class="block font-mono text-[11px] font-semibold tracking-wider text-primary uppercase">
-                ROTATION SYNC
+                {{ i18n.t('home.rotationSync') }}
               </span>
               <p class="truncate font-body text-[12px] text-on-surface-variant">
                 {{ lastSessionLabel() }}
@@ -360,7 +476,7 @@ const WEEKLY_SESSION_TARGET = 3;
               (click)="showImportModal.set(true)"
               class="spring-interact min-h-10 shrink-0 rounded-sm border border-accent-magenta/50 bg-magenta-container/60 px-3 font-mono text-[11px] font-semibold tracking-wider text-on-magenta-container uppercase hover:border-accent-magenta"
             >
-              + IMPORT
+              {{ i18n.t('home.importBtn') }}
             </button>
           </div>
         }
@@ -380,6 +496,7 @@ const WEEKLY_SESSION_TARGET = 3;
 export class HomeComponent implements OnInit {
   protected readonly workoutService = inject(WorkoutService);
   protected readonly historyService = inject(HistoryService);
+  protected readonly i18n = inject(I18nService);
   private readonly router = inject(Router);
 
   protected readonly weeklyTarget = WEEKLY_SESSION_TARGET;
@@ -387,6 +504,8 @@ export class HomeComponent implements OnInit {
 
   protected readonly showImportModal = signal(false);
   protected readonly importSuccessMessage = signal<string | null>(null);
+  protected readonly selectedWorkoutId = signal<string | null>(null);
+  protected readonly showSplitSwitcher = signal(false);
 
   protected readonly rpgProfile = computed(() =>
     computePlayerRpgProfile(
@@ -433,8 +552,24 @@ export class HomeComponent implements OnInit {
       return all.find((w) => w.id === recId) ?? all[0];
     });
 
+  protected readonly activeHeroWorkout =
+    computed<WorkoutWithExercises | null>(() => {
+      const all = this.workoutService.workouts();
+      if (all.length === 0) {
+        return null;
+      }
+      const chosenId = this.selectedWorkoutId();
+      if (chosenId) {
+        const chosen = all.find((w) => w.id === chosenId);
+        if (chosen) {
+          return chosen;
+        }
+      }
+      return this.recommendedWorkout();
+    });
+
   protected readonly otherWorkouts = computed<WorkoutWithExercises[]>(() => {
-    const hero = this.recommendedWorkout();
+    const hero = this.activeHeroWorkout();
     if (!hero) {
       return [];
     }
@@ -455,19 +590,20 @@ export class HomeComponent implements OnInit {
   protected readonly lastSessionLabel = computed<string>(() => {
     const last = this.workoutService.lastCompletedSession();
     if (!last?.completed_at) {
-      return 'Pronto per la prima missione';
+      return this.i18n.t('home.firstMission');
     }
     const workout = this.workoutService
       .workouts()
       .find((w) => w.id === last.workout_id);
     const date = new Date(last.completed_at);
-    const formatted = date.toLocaleDateString('it-IT', {
+    const locale = this.i18n.lang() === 'en' ? 'en-US' : 'it-IT';
+    const formatted = date.toLocaleDateString(locale, {
       day: 'numeric',
       month: 'short',
     });
     return workout
-      ? `Ultima: ${SPLIT_META[workout.split_type].shortLabel} (${formatted})`
-      : `Ultima seduta: ${formatted}`;
+      ? `${this.i18n.t('home.lastPrefix')}: ${SPLIT_META[workout.split_type].shortLabel} (${formatted})`
+      : `${this.i18n.t('home.lastSessionPrefix')}: ${formatted}`;
   });
 
   ngOnInit(): void {
@@ -480,6 +616,16 @@ export class HomeComponent implements OnInit {
     void this.historyService.loadHistory();
   }
 
+  protected selectSplit(workoutId: string): void {
+    this.selectedWorkoutId.set(workoutId);
+    this.showSplitSwitcher.set(false);
+  }
+
+  protected resetSplitSelection(): void {
+    this.selectedWorkoutId.set(null);
+    this.showSplitSwitcher.set(false);
+  }
+
   protected openWorkout(workoutId: string): void {
     void this.router.navigate(['/workout', workoutId]);
   }
@@ -487,7 +633,9 @@ export class HomeComponent implements OnInit {
   protected onWorkoutImported(created: Workout): void {
     this.showImportModal.set(false);
     this.importSuccessMessage.set(
-      `Cartridge "${created.name}" salvata su Supabase!`
+      this.i18n.lang() === 'en'
+        ? `Cartridge "${created.name}" saved to Supabase!`
+        : `Scheda "${created.name}" salvata su Supabase!`
     );
     void this.workoutService.loadWorkoutsAndHistory();
   }
@@ -518,7 +666,8 @@ export class HomeComponent implements OnInit {
     if (!isoDate) {
       return '';
     }
-    return new Date(isoDate).toLocaleTimeString('it-IT', {
+    const locale = this.i18n.lang() === 'en' ? 'en-US' : 'it-IT';
+    return new Date(isoDate).toLocaleTimeString(locale, {
       hour: '2-digit',
       minute: '2-digit',
     });
