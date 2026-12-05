@@ -14,7 +14,6 @@ import { HudHeaderComponent } from '../shared/hud-header.component';
 import {
   computePlayerRpgProfile,
   computeSessionXp,
-  readCharacterStorageState,
 } from '../shared/rpg-stats.util';
 import {
   ExerciseTrendSeries,
@@ -441,14 +440,12 @@ export class HistoryComponent implements OnInit {
   protected readonly selectedExerciseId = signal<string | null>(null);
   protected readonly expandedSessionId = signal<string | null>(null);
 
-  protected readonly rpgProfile = computed(() => {
-    const storage = readCharacterStorageState();
-    return computePlayerRpgProfile(
+  protected readonly rpgProfile = computed(() =>
+    computePlayerRpgProfile(
       this.historyService.sessions(),
-      this.workoutService.sessionsLast7Days(),
-      storage.bonusStats
-    );
-  });
+      this.workoutService.sessionsLast7Days()
+    )
+  );
 
   protected readonly prLeaderboard = computed<ExerciseTrendSeries[]>(() =>
     [...this.historyService.exerciseTrends()]

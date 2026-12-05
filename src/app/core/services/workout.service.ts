@@ -264,6 +264,10 @@ export class WorkoutService {
     const current = this.activeSession();
     if (current && current.workout_id === workoutId && !current.completed_at) {
       const existingLogs = await this.fetchSessionLogs(current.id);
+      if (existingLogs.length === 0) {
+        const refreshed = await this.resetSessionStartTime(current);
+        return { session: refreshed, existingLogs };
+      }
       return { session: current, existingLogs };
     }
 
@@ -281,9 +285,13 @@ export class WorkoutService {
         !(storedSession as WorkoutSession).completed_at
       ) {
         const session = storedSession as WorkoutSession;
-        this.activeSession.set(session);
         const existingLogs = await this.fetchSessionLogs(session.id);
-        return { session, existingLogs };
+        const resolvedSession =
+          existingLogs.length === 0
+            ? await this.resetSessionStartTime(session)
+            : session;
+        this.activeSession.set(resolvedSession);
+        return { session: resolvedSession, existingLogs };
       }
     }
 
@@ -391,16 +399,18 @@ export class WorkoutService {
 
   async completeSession(
     sessionId: string,
-    notes?: string
+    notes?: string,
+    durationMinutesOverride?: number
   ): Promise<WorkoutSession | null> {
     const active = this.activeSession();
     const startedAtMs = active?.started_at
       ? Date.parse(active.started_at)
       : Date.now();
-    const durationMinutes = Math.max(
-      1,
-      Math.round((Date.now() - startedAtMs) / 60000)
-    );
+    const durationMinutes =
+      durationMinutesOverride !== undefined &&
+      Number.isFinite(durationMinutesOverride)
+        ? Math.max(1, Math.round(durationMinutesOverride))
+        : Math.max(1, Math.round((Date.now() - startedAtMs) / 60000));
     const completedAt = new Date().toISOString();
     const cleanNotes = notes?.trim() ? notes.trim() : null;
 
@@ -528,6 +538,35 @@ export class WorkoutService {
     } catch {
       return false;
     }
+  }
+
+  private async resetSessionStartTime(
+    session: WorkoutSession
+  ): Promise<WorkoutSession> {
+    const freshStartedAt = new Date().toISOString();
+    const updatedLocal: WorkoutSession = {
+      ...session,
+      started_at: freshStartedAt,
+    };
+
+    this.activeSession.set(updatedLocal);
+    this.storeSessionId(updatedLocal.id);
+    this.recentSessions.update((list) =>
+      list.map((s) => (s.id === updatedLocal.id ? updatedLocal : s))
+    );
+
+    if (this.isOnline()) {
+      try {
+        await this.supabase
+          .from('workout_sessions')
+          .update({ started_at: freshStartedAt })
+          .eq('id', session.id);
+      } catch {
+        // Ignore network errors when refreshing local session start time
+      }
+    }
+
+    return updatedLocal;
   }
 
   private async fetchSessionLogs(sessionId: string): Promise<SetLog[]> {

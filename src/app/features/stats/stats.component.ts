@@ -13,10 +13,7 @@ import { HistoryService } from '../history/history.service';
 import { SmartImportModalComponent } from '../import/smart-import-modal.component';
 import { HudBottomNavComponent } from '../shared/hud-bottom-nav.component';
 import { HudHeaderComponent } from '../shared/hud-header.component';
-import {
-  computePlayerRpgProfile,
-  readCharacterStorageState,
-} from '../shared/rpg-stats.util';
+import { computePlayerRpgProfile } from '../shared/rpg-stats.util';
 
 @Component({
   selector: 'app-stats',
@@ -221,14 +218,12 @@ export class StatsComponent implements OnInit {
   protected readonly importSuccessMessage = signal<string | null>(null);
   protected readonly tipIndex = signal(0);
 
-  protected readonly rpgProfile = computed(() => {
-    const storage = readCharacterStorageState();
-    return computePlayerRpgProfile(
+  protected readonly rpgProfile = computed(() =>
+    computePlayerRpgProfile(
       this.historyService.sessions(),
-      this.workoutService.sessionsLast7Days(),
-      storage.bonusStats
-    );
-  });
+      this.workoutService.sessionsLast7Days()
+    )
+  );
 
   protected readonly readinessPct = computed(() => {
     const recent = this.workoutService.sessionsLast7Days();

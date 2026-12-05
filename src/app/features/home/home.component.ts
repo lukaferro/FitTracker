@@ -21,7 +21,6 @@ import { HudHeaderComponent } from '../shared/hud-header.component';
 import {
   computePlayerRpgProfile,
   estimateWorkoutXp,
-  readCharacterStorageState,
 } from '../shared/rpg-stats.util';
 
 const WEEKLY_SESSION_TARGET = 3;
@@ -389,14 +388,12 @@ export class HomeComponent implements OnInit {
   protected readonly showImportModal = signal(false);
   protected readonly importSuccessMessage = signal<string | null>(null);
 
-  protected readonly rpgProfile = computed(() => {
-    const storage = readCharacterStorageState();
-    return computePlayerRpgProfile(
+  protected readonly rpgProfile = computed(() =>
+    computePlayerRpgProfile(
       this.historyService.sessions(),
-      this.workoutService.sessionsLast7Days(),
-      storage.bonusStats
-    );
-  });
+      this.workoutService.sessionsLast7Days()
+    )
+  );
 
   protected readonly weeklyPercent = computed(() => {
     const ratio = Math.min(

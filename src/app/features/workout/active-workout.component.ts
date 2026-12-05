@@ -351,7 +351,9 @@ export class ActiveWorkoutComponent implements OnInit {
   protected readonly timerService = inject(TimerService);
 
   private clockInterval: ReturnType<typeof setInterval> | null = null;
-  private readonly nowMs = signal(Date.now());
+  private sessionStartedAtMs: number | null = null;
+  protected readonly sessionElapsedSeconds = signal(0);
+  protected readonly isSessionTimerRunning = signal(false);
 
   protected readonly workout = signal<WorkoutWithExercises | null>(null);
   protected readonly session = signal<WorkoutSession | null>(null);
@@ -369,23 +371,15 @@ export class ActiveWorkoutComponent implements OnInit {
   protected readonly sessionNotes = signal('');
 
   protected readonly elapsedMinutes = computed(() => {
-    const s = this.session();
-    if (!s) {
+    const secs = this.sessionElapsedSeconds();
+    if (secs <= 0 && !this.session()) {
       return 0;
     }
-    const diffMs = Math.max(0, this.nowMs() - Date.parse(s.started_at));
-    return Math.max(1, Math.round(diffMs / 60000));
+    return Math.max(1, Math.round(secs / 60));
   });
 
   protected readonly formattedElapsed = computed(() => {
-    const s = this.session();
-    if (!s) {
-      return '00:00';
-    }
-    const totalSecs = Math.max(
-      0,
-      Math.floor((this.nowMs() - Date.parse(s.started_at)) / 1000)
-    );
+    const totalSecs = Math.max(0, this.sessionElapsedSeconds());
     const hours = Math.floor(totalSecs / 3600);
     const mins = Math.floor((totalSecs % 3600) / 60);
     const secs = totalSecs % 60;
@@ -481,14 +475,7 @@ export class ActiveWorkoutComponent implements OnInit {
   });
 
   ngOnInit(): void {
-    this.clockInterval = setInterval(() => {
-      this.nowMs.set(Date.now());
-    }, 1000);
-    this.destroyRef.onDestroy(() => {
-      if (this.clockInterval !== null) {
-        clearInterval(this.clockInterval);
-      }
-    });
+    this.destroyRef.onDestroy(() => this.stopSessionTimer());
 
     const workoutId = this.route.snapshot.paramMap.get('id');
     if (!workoutId) {
@@ -643,10 +630,15 @@ export class ActiveWorkoutComponent implements OnInit {
     }
 
     this.isCompleting.set(true);
+    this.stopSessionTimer();
     this.timerService.skip();
 
     try {
-      await this.workoutService.completeSession(active.id, this.sessionNotes());
+      await this.workoutService.completeSession(
+        active.id,
+        this.sessionNotes(),
+        this.elapsedMinutes()
+      );
       this.showFinishModal.set(false);
       await this.router.navigate(['/']);
     } finally {
@@ -656,6 +648,7 @@ export class ActiveWorkoutComponent implements OnInit {
 
   protected async discardEmptyWorkout(): Promise<void> {
     const active = this.session();
+    this.stopSessionTimer();
     this.timerService.skip();
     if (active) {
       await this.workoutService.discardSession(active.id);
@@ -664,9 +657,37 @@ export class ActiveWorkoutComponent implements OnInit {
     await this.router.navigate(['/']);
   }
 
+  private startSessionTimer(startedAtMs: number): void {
+    this.stopSessionTimer();
+    this.sessionStartedAtMs = startedAtMs;
+    this.sessionElapsedSeconds.set(
+      Math.max(0, Math.floor((Date.now() - startedAtMs) / 1000))
+    );
+    this.isSessionTimerRunning.set(true);
+
+    this.clockInterval = setInterval(() => {
+      if (this.sessionStartedAtMs === null) {
+        return;
+      }
+      this.sessionElapsedSeconds.set(
+        Math.max(0, Math.floor((Date.now() - this.sessionStartedAtMs) / 1000))
+      );
+    }, 1000);
+  }
+
+  private stopSessionTimer(): void {
+    if (this.clockInterval !== null) {
+      clearInterval(this.clockInterval);
+      this.clockInterval = null;
+    }
+    this.isSessionTimerRunning.set(false);
+  }
+
   private async initWorkoutSession(workoutId: string): Promise<void> {
     this.isLoading.set(true);
     this.loadError.set(null);
+    this.stopSessionTimer();
+    this.sessionElapsedSeconds.set(0);
 
     try {
       const loadedWorkout = await this.workoutService.getWorkoutById(workoutId);
@@ -679,6 +700,16 @@ export class ActiveWorkoutComponent implements OnInit {
       const { session, existingLogs } =
         await this.workoutService.startOrResumeSession(workoutId);
       this.session.set(session);
+
+      if (existingLogs.length === 0) {
+        this.startSessionTimer(Date.now());
+      } else {
+        const parsedStartMs = Date.parse(session.started_at);
+        const validStartMs = Number.isFinite(parsedStartMs)
+          ? Math.min(Date.now(), parsedStartMs)
+          : Date.now();
+        this.startSessionTimer(validStartMs);
+      }
 
       const historyMap = await this.workoutService.getExerciseHistory(
         loadedWorkout.exercises,

@@ -15,7 +15,6 @@ import {
   computePlayerRpgProfile,
   DEFAULT_GEAR_CATALOG,
   readCharacterStorageState,
-  RpgStatKey,
   writeCharacterStorageState,
 } from '../shared/rpg-stats.util';
 
@@ -93,125 +92,81 @@ import {
             <span
               class="rounded-sm border border-secondary/50 bg-secondary-container px-2 py-0.5 font-mono text-[12px] font-semibold text-on-secondary-container uppercase tabular-nums"
             >
-              +{{ rpgProfile().availableSkillPoints }} PTS
+              AUTO SYNC
             </span>
           </header>
 
           <div class="flex flex-col gap-3">
             <!-- STR -->
-            <div class="flex items-center justify-between gap-2.5">
-              <div class="flex flex-1 flex-col gap-1">
-                <div class="flex items-center justify-between">
-                  <span class="font-mono text-[12px] font-semibold text-primary uppercase">
-                    STR · POWER
-                  </span>
-                  <span class="font-mono text-[16px] font-bold text-on-surface tabular-nums">
-                    {{ rpgProfile().stats.str }}
-                  </span>
-                </div>
-                <div class="h-2.5 w-full overflow-hidden rounded-sm border border-outline-variant/70 bg-surface-container-low">
-                  <div
-                    class="h-full bg-primary shadow-[0_0_8px_rgba(6,182,212,0.7)] transition-[width] duration-200"
-                    [style.width.%]="rpgProfile().stats.str"
-                  ></div>
-                </div>
+            <div class="flex flex-col gap-1">
+              <div class="flex items-center justify-between">
+                <span class="font-mono text-[12px] font-semibold text-primary uppercase">
+                  STR · POWER
+                </span>
+                <span class="font-mono text-[16px] font-bold text-on-surface tabular-nums">
+                  {{ rpgProfile().stats.str }}
+                </span>
               </div>
-              <button
-                type="button"
-                (click)="upgradeStat('str')"
-                [disabled]="!canUpgrade('str')"
-                aria-label="Upgrade Strength"
-                class="spring-interact min-h-12 min-w-12 rounded-sm border border-primary/50 bg-surface-container-low font-mono text-[16px] font-bold text-primary hover:bg-primary-container disabled:opacity-40"
-              >
-                +
-              </button>
+              <div class="h-2.5 w-full overflow-hidden rounded-sm border border-outline-variant/70 bg-surface-container-low">
+                <div
+                  class="h-full bg-primary shadow-[0_0_8px_rgba(6,182,212,0.7)] transition-[width] duration-200"
+                  [style.width.%]="rpgProfile().stats.str"
+                ></div>
+              </div>
             </div>
 
             <!-- END -->
-            <div class="flex items-center justify-between gap-2.5">
-              <div class="flex flex-1 flex-col gap-1">
-                <div class="flex items-center justify-between">
-                  <span class="font-mono text-[12px] font-semibold text-secondary uppercase">
-                    END · STAMINA
-                  </span>
-                  <span class="font-mono text-[16px] font-bold text-on-surface tabular-nums">
-                    {{ rpgProfile().stats.end }}
-                  </span>
-                </div>
-                <div class="h-2.5 w-full overflow-hidden rounded-sm border border-outline-variant/70 bg-surface-container-low">
-                  <div
-                    class="h-full bg-secondary shadow-[0_0_8px_rgba(245,158,11,0.7)] transition-[width] duration-200"
-                    [style.width.%]="rpgProfile().stats.end"
-                  ></div>
-                </div>
+            <div class="flex flex-col gap-1">
+              <div class="flex items-center justify-between">
+                <span class="font-mono text-[12px] font-semibold text-secondary uppercase">
+                  END · STAMINA
+                </span>
+                <span class="font-mono text-[16px] font-bold text-on-surface tabular-nums">
+                  {{ rpgProfile().stats.end }}
+                </span>
               </div>
-              <button
-                type="button"
-                (click)="upgradeStat('end')"
-                [disabled]="!canUpgrade('end')"
-                aria-label="Upgrade Endurance"
-                class="spring-interact min-h-12 min-w-12 rounded-sm border border-secondary/50 bg-surface-container-low font-mono text-[16px] font-bold text-secondary hover:bg-secondary-container disabled:opacity-40"
-              >
-                +
-              </button>
+              <div class="h-2.5 w-full overflow-hidden rounded-sm border border-outline-variant/70 bg-surface-container-low">
+                <div
+                  class="h-full bg-secondary shadow-[0_0_8px_rgba(245,158,11,0.7)] transition-[width] duration-200"
+                  [style.width.%]="rpgProfile().stats.end"
+                ></div>
+              </div>
             </div>
 
             <!-- AGI -->
-            <div class="flex items-center justify-between gap-2.5">
-              <div class="flex flex-1 flex-col gap-1">
-                <div class="flex items-center justify-between">
-                  <span class="font-mono text-[12px] font-semibold text-accent-magenta uppercase">
-                    AGI · TEMPO
-                  </span>
-                  <span class="font-mono text-[16px] font-bold text-on-surface tabular-nums">
-                    {{ rpgProfile().stats.agi }}
-                  </span>
-                </div>
-                <div class="h-2.5 w-full overflow-hidden rounded-sm border border-outline-variant/70 bg-surface-container-low">
-                  <div
-                    class="h-full bg-accent-magenta shadow-[0_0_8px_rgba(236,72,153,0.7)] transition-[width] duration-200"
-                    [style.width.%]="rpgProfile().stats.agi"
-                  ></div>
-                </div>
+            <div class="flex flex-col gap-1">
+              <div class="flex items-center justify-between">
+                <span class="font-mono text-[12px] font-semibold text-accent-magenta uppercase">
+                  AGI · TEMPO
+                </span>
+                <span class="font-mono text-[16px] font-bold text-on-surface tabular-nums">
+                  {{ rpgProfile().stats.agi }}
+                </span>
               </div>
-              <button
-                type="button"
-                (click)="upgradeStat('agi')"
-                [disabled]="!canUpgrade('agi')"
-                aria-label="Upgrade Agility"
-                class="spring-interact min-h-12 min-w-12 rounded-sm border border-accent-magenta/50 bg-surface-container-low font-mono text-[16px] font-bold text-accent-magenta hover:bg-magenta-container disabled:opacity-40"
-              >
-                +
-              </button>
+              <div class="h-2.5 w-full overflow-hidden rounded-sm border border-outline-variant/70 bg-surface-container-low">
+                <div
+                  class="h-full bg-accent-magenta shadow-[0_0_8px_rgba(236,72,153,0.7)] transition-[width] duration-200"
+                  [style.width.%]="rpgProfile().stats.agi"
+                ></div>
+              </div>
             </div>
 
             <!-- VIT -->
-            <div class="flex items-center justify-between gap-2.5">
-              <div class="flex flex-1 flex-col gap-1">
-                <div class="flex items-center justify-between">
-                  <span class="font-mono text-[12px] font-semibold text-tertiary uppercase">
-                    VIT · STREAK
-                  </span>
-                  <span class="font-mono text-[16px] font-bold text-on-surface tabular-nums">
-                    {{ rpgProfile().stats.vit }}
-                  </span>
-                </div>
-                <div class="h-2.5 w-full overflow-hidden rounded-sm border border-outline-variant/70 bg-surface-container-low">
-                  <div
-                    class="h-full bg-tertiary shadow-[0_0_8px_rgba(16,185,129,0.7)] transition-[width] duration-200"
-                    [style.width.%]="rpgProfile().stats.vit"
-                  ></div>
-                </div>
+            <div class="flex flex-col gap-1">
+              <div class="flex items-center justify-between">
+                <span class="font-mono text-[12px] font-semibold text-tertiary uppercase">
+                  VIT · STREAK
+                </span>
+                <span class="font-mono text-[16px] font-bold text-on-surface tabular-nums">
+                  {{ rpgProfile().stats.vit }}
+                </span>
               </div>
-              <button
-                type="button"
-                (click)="upgradeStat('vit')"
-                [disabled]="!canUpgrade('vit')"
-                aria-label="Upgrade Vitality"
-                class="spring-interact min-h-12 min-w-12 rounded-sm border border-tertiary/50 bg-surface-container-low font-mono text-[16px] font-bold text-tertiary hover:bg-tertiary-container disabled:opacity-40"
-              >
-                +
-              </button>
+              <div class="h-2.5 w-full overflow-hidden rounded-sm border border-outline-variant/70 bg-surface-container-low">
+                <div
+                  class="h-full bg-tertiary shadow-[0_0_8px_rgba(16,185,129,0.7)] transition-[width] duration-200"
+                  [style.width.%]="rpgProfile().stats.vit"
+                ></div>
+              </div>
             </div>
           </div>
         </article>
@@ -313,8 +268,7 @@ export class CharacterComponent implements OnInit {
   protected readonly rpgProfile = computed(() =>
     computePlayerRpgProfile(
       this.historyService.sessions(),
-      this.workoutService.sessionsLast7Days(),
-      this.storageState().bonusStats
+      this.workoutService.sessionsLast7Days()
     )
   );
 
@@ -341,29 +295,6 @@ export class CharacterComponent implements OnInit {
       const next: CharacterStorageState = {
         ...curr,
         equippedGearIds: nextGear,
-      };
-      writeCharacterStorageState(next);
-      return next;
-    });
-  }
-
-  protected canUpgrade(key: RpgStatKey): boolean {
-    const profile = this.rpgProfile();
-    return profile.availableSkillPoints > 0 && profile.stats[key] < 99;
-  }
-
-  protected upgradeStat(key: RpgStatKey): void {
-    if (!this.canUpgrade(key)) {
-      return;
-    }
-    this.savedBanner.set(false);
-    this.storageState.update((curr) => {
-      const next: CharacterStorageState = {
-        ...curr,
-        bonusStats: {
-          ...curr.bonusStats,
-          [key]: (curr.bonusStats[key] ?? 0) + 1,
-        },
       };
       writeCharacterStorageState(next);
       return next;

@@ -15,7 +15,6 @@ export interface PlayerRpgProfile {
   rankTitle: string;
   className: string;
   stats: Record<RpgStatKey, number>;
-  availableSkillPoints: number;
 }
 
 export interface GearItem {
@@ -28,10 +27,12 @@ export interface GearItem {
 
 export interface CharacterStorageState {
   equippedGearIds: string[];
-  bonusStats: Record<RpgStatKey, number>;
 }
 
 export const CHARACTER_STORAGE_KEY = 'fittracker_character_gear_v1';
+
+const CARDIO_PATTERN =
+  /(cardio|run|corsa|bike|cyclette|hiit|burpee|jump|salto|row|vogatore|conditioning|circuit|circuito|ellittica|tapis|corda|skipping|metcon|sprint|plank|abs|addome)/i;
 
 export const DEFAULT_GEAR_CATALOG: readonly GearItem[] = [
   {
@@ -79,34 +80,68 @@ export function estimateWorkoutXp(workout: WorkoutWithExercises): number {
 export function computePlayerRpgProfile(
   sessions: readonly CompletedSessionDetail[],
   sessionsLast7Days: number,
-  spentBonus: Record<RpgStatKey, number> = { str: 0, end: 0, agi: 0, vit: 0 }
+  weeklyTarget = 3
 ): PlayerRpgProfile {
   const totalSessions = sessions.length;
   let totalVolumeKg = 0;
   let totalWorkingSets = 0;
-  let maxWeightKg = 0;
-  let totalDurationMinutes = 0;
-  let durationCount = 0;
+  let bestEstimated1Rm = 0;
+  let highRepWorkingSets = 0;
+  let cardioHits = 0;
 
   for (const session of sessions) {
-    totalVolumeKg += session.totalVolumeKg;
-    totalWorkingSets += session.workingSetsCount;
-
-    if ((session.session.duration_minutes ?? 0) > 0) {
-      totalDurationMinutes += session.session.duration_minutes ?? 0;
-      durationCount += 1;
+    const isCardioSession = CARDIO_PATTERN.test(session.workoutName);
+    if (isCardioSession) {
+      cardioHits += 1;
     }
 
     for (const ex of session.exercises) {
-      if (ex.maxWeightKg > maxWeightKg) {
-        maxWeightKg = ex.maxWeightKg;
+      const isCardioExercise =
+        CARDIO_PATTERN.test(ex.exerciseName) ||
+        CARDIO_PATTERN.test(ex.muscleGroup);
+
+      const workingSets = ex.sets.filter((s) => !s.is_warmup);
+
+      if (workingSets.length > 0) {
+        if (isCardioExercise) {
+          cardioHits += 1;
+        }
+        for (const setLog of workingSets) {
+          const weight = Math.max(0, setLog.weight_kg);
+          const reps = Math.max(0, setLog.reps);
+
+          totalWorkingSets += 1;
+          totalVolumeKg += weight * reps;
+
+          if (reps >= 12) {
+            highRepWorkingSets += 1;
+          }
+
+          const estimated1Rm =
+            reps > 1 ? weight * (1 + Math.min(reps, 15) / 30) : weight;
+          if (estimated1Rm > bestEstimated1Rm) {
+            bestEstimated1Rm = estimated1Rm;
+          }
+        }
+      } else if (ex.sets.length === 0) {
+        if (ex.maxWeightKg > bestEstimated1Rm) {
+          bestEstimated1Rm = ex.maxWeightKg;
+        }
+        totalVolumeKg += Math.max(0, ex.totalVolumeKg);
       }
+    }
+
+    if (session.exercises.length === 0) {
+      totalVolumeKg += Math.max(0, session.totalVolumeKg);
+      totalWorkingSets += Math.max(0, session.workingSetsCount);
     }
   }
 
+  const roundedVolumeKg = Math.round(totalVolumeKg);
+
   const totalXp =
     totalSessions * 250 +
-    Math.floor(totalVolumeKg / 50) +
+    Math.floor(roundedVolumeKg / 50) +
     totalWorkingSets * 10;
 
   const level = Math.max(1, Math.floor(totalXp / 1000) + 1);
@@ -114,36 +149,21 @@ export function computePlayerRpgProfile(
   const xpToNextLevel = 1000 - xpInLevel;
   const xpPercent = Math.round((xpInLevel / 1000) * 100);
 
-  const avgDuration =
-    durationCount > 0 ? totalDurationMinutes / durationCount : 0;
-
-  const baseStr = clampStat(
-    25 + Math.round(maxWeightKg * 0.35) + Math.min(30, Math.floor(totalVolumeKg / 2000))
+  const str = clampStat(Math.round((bestEstimated1Rm / 180) * 99));
+  const end = clampStat(
+    Math.round(
+      Math.min(65, (roundedVolumeKg / 50000) * 65) +
+        Math.min(34, (totalWorkingSets / 200) * 34)
+    )
   );
-  const baseEnd = clampStat(
-    25 + Math.min(45, Math.round(totalWorkingSets * 0.45)) + Math.min(20, Math.round(avgDuration * 0.3))
-  );
-  const baseAgi = clampStat(
-    25 + Math.min(40, totalSessions * 3) + Math.min(25, sessionsLast7Days * 6)
-  );
-  const baseVit = clampStat(
-    25 + Math.min(45, sessionsLast7Days * 12) + Math.min(25, totalSessions * 2)
-  );
+  const agi = clampStat(highRepWorkingSets * 2 + cardioHits * 8);
 
-  const stats: Record<RpgStatKey, number> = {
-    str: clampStat(baseStr + (spentBonus.str ?? 0)),
-    end: clampStat(baseEnd + (spentBonus.end ?? 0)),
-    agi: clampStat(baseAgi + (spentBonus.agi ?? 0)),
-    vit: clampStat(baseVit + (spentBonus.vit ?? 0)),
-  };
-
-  const totalSpent =
-    (spentBonus.str ?? 0) +
-    (spentBonus.end ?? 0) +
-    (spentBonus.agi ?? 0) +
-    (spentBonus.vit ?? 0);
-
-  const availableSkillPoints = Math.max(0, (level - 1) * 2 - totalSpent);
+  const clampedWeekly = Math.max(0, sessionsLast7Days);
+  const weeklyRatio = Math.min(1, clampedWeekly / Math.max(1, weeklyTarget));
+  const vit =
+    clampedWeekly === 0 && totalSessions === 0
+      ? 0
+      : clampStat(Math.round(weeklyRatio * 75 + Math.min(24, totalSessions * 2)));
 
   return {
     level,
@@ -152,12 +172,11 @@ export function computePlayerRpgProfile(
     xpToNextLevel,
     xpPercent,
     totalSessions,
-    totalVolumeKg: Math.round(totalVolumeKg),
+    totalVolumeKg: roundedVolumeKg,
     totalWorkingSets,
     rankTitle: getRankTitle(level),
     className: 'Cyber-Vanguard',
-    stats,
-    availableSkillPoints,
+    stats: { str, end, agi, vit },
   };
 }
 
@@ -167,7 +186,6 @@ export function readCharacterStorageState(): CharacterStorageState {
   );
   const fallback: CharacterStorageState = {
     equippedGearIds: defaultEquipped,
-    bonusStats: { str: 0, end: 0, agi: 0, vit: 0 },
   };
 
   if (typeof localStorage === 'undefined') {
@@ -183,16 +201,7 @@ export function readCharacterStorageState(): CharacterStorageState {
     const equippedGearIds = Array.isArray(parsed.equippedGearIds)
       ? parsed.equippedGearIds.filter((id): id is string => typeof id === 'string')
       : defaultEquipped;
-    const bonus = parsed.bonusStats ?? fallback.bonusStats;
-    return {
-      equippedGearIds,
-      bonusStats: {
-        str: sanitizePositiveInt(bonus.str),
-        end: sanitizePositiveInt(bonus.end),
-        agi: sanitizePositiveInt(bonus.agi),
-        vit: sanitizePositiveInt(bonus.vit),
-      },
-    };
+    return { equippedGearIds };
   } catch {
     return fallback;
   }
@@ -223,12 +232,5 @@ function getRankTitle(level: number): string {
 }
 
 function clampStat(value: number): number {
-  return Math.max(10, Math.min(99, Math.round(value)));
-}
-
-function sanitizePositiveInt(value: unknown): number {
-  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
-    return 0;
-  }
-  return Math.floor(value);
+  return Math.max(0, Math.min(99, Math.round(value)));
 }
