@@ -1,12 +1,50 @@
 @import "tailwindcss";
 
+@theme {
+  --color-background: #05070D;
+  --color-on-background: #E1E2EC;
+  --color-surface: #05070D;
+  --color-on-surface: #E1E2EC;
+  --color-on-surface-variant: #A9ABB4;
+  --color-surface-container-low: #0B0E17;
+  --color-surface-container: #111624;
+  --color-surface-container-high: #191F32;
+  --color-primary: #06B6D4;
+  --color-on-primary: #05070D;
+  --color-primary-container: #083344;
+  --color-on-primary-container: #67E8F9;
+  --color-secondary: #F59E0B;
+  --color-on-secondary: #05070D;
+  --color-secondary-container: #451A03;
+  --color-on-secondary-container: #FDE68A;
+  --color-accent-magenta: #EC4899;
+  --color-on-accent-magenta: #05070D;
+  --color-magenta-container: #500724;
+  --color-on-magenta-container: #FBCFE8;
+  --color-tertiary: #10B981;
+  --color-on-tertiary: #002113;
+  --color-tertiary-container: #003824;
+  --color-on-tertiary-container: #6FFBBE;
+  --color-outline: #595C62;
+  --color-outline-variant: #2E3038;
+  --color-error: #FF5449;
+  --color-on-error: #410002;
+
+  --font-display: "Silkscreen", sans-serif;
+  --font-headline: "PT Sans", sans-serif;
+  --font-title: "PT Sans", sans-serif;
+  --font-body: "PT Sans", sans-serif;
+  --font-label: "Silkscreen", sans-serif;
+  --font-mono: "Red Hat Mono", monospace;
+}
+
 :root {
   color-scheme: dark;
 
   --bg-base: #05070D;
-  --bg-card: rgba(10, 14, 24, 0.56);
-  --bg-elevated: rgba(255, 255, 255, 0.06);
-  --border-subtle: rgba(255, 255, 255, 0.11);
+  --bg-card: rgba(17, 22, 36, 0.8);
+  --bg-elevated: rgba(25, 31, 50, 0.85);
+  --border-subtle: rgba(46, 48, 56, 0.8);
 
   /* Default accent (UPPER - Laser Amber) */
   --accent: #F59E0B;
@@ -48,8 +86,8 @@
 html,
 body {
   background-color: var(--bg-base);
-  color: #F3F4F6;
-  font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+  color: #E1E2EC;
+  font-family: "PT Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
     Helvetica, Arial, sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
@@ -57,117 +95,219 @@ body {
   overscroll-behavior-y: contain;
 }
 
+.material-symbols-outlined,
+.material-symbols-rounded,
+.material-symbols-sharp,
+.material-icons {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  line-height: 1 !important;
+  box-sizing: content-box;
+  overflow: hidden;
+  white-space: nowrap;
+  direction: ltr;
+  vertical-align: middle;
+}
+
 /* =========================================================
-   Living Aurora & Arcade Cyber-RPG Keyframes
+   Stitch Arcade Grid, CRT Scanlines & Subtle Digital Noise
    ========================================================= */
 
-@keyframes aurora-spectrum {
-  0% {
-    filter: hue-rotate(0deg) saturate(1.15);
-  }
-  33% {
-    filter: hue-rotate(120deg) saturate(1.25);
-  }
-  66% {
-    filter: hue-rotate(240deg) saturate(1.2);
-  }
-  100% {
-    filter: hue-rotate(360deg) saturate(1.15);
-  }
+.arcade-grid-bg {
+  background-image:
+    linear-gradient(to right, rgba(6, 182, 212, 0.055) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(6, 182, 212, 0.055) 1px, transparent 1px);
+  background-size: 24px 24px;
 }
 
-@keyframes float-blob-1 {
-  0% {
-    transform: translate3d(-12%, -10%, 0) scale(1);
-  }
-  50% {
-    transform: translate3d(16%, 12%, 0) scale(1.14);
-  }
-  100% {
-    transform: translate3d(-6%, 20%, 0) scale(0.95);
-  }
+.crt-scanlines {
+  background: repeating-linear-gradient(
+    to bottom,
+    rgba(255, 255, 255, 0) 0px,
+    rgba(255, 255, 255, 0) 2px,
+    rgba(0, 0, 0, 0.22) 3px,
+    rgba(0, 0, 0, 0.22) 4px
+  );
+  pointer-events: none;
 }
 
-@keyframes float-blob-2 {
-  0% {
-    transform: translate3d(14%, -8%, 0) scale(1.06);
-  }
-  50% {
-    transform: translate3d(-16%, 14%, 0) scale(0.92);
-  }
-  100% {
-    transform: translate3d(10%, -14%, 0) scale(1.12);
-  }
+.crt-noise {
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 160 160' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='1'/%3E%3C/svg%3E");
+  opacity: 0.03;
+  pointer-events: none;
 }
 
-@keyframes float-blob-3 {
-  0% {
-    transform: translate3d(-8%, 12%, 0) scale(0.96);
-  }
-  50% {
-    transform: translate3d(18%, -14%, 0) scale(1.14);
-  }
-  100% {
-    transform: translate3d(-12%, -6%, 0) scale(1.04);
-  }
-}
+/* =========================================================
+   Dynamic LF Logo Glitch & Chromatic Aberration Keyframes
+   ========================================================= */
 
-@keyframes gradient-shift {
-  0% {
-    background-position: 0% 50%;
-  }
-  50% {
-    background-position: 100% 50%;
-  }
-  100% {
-    background-position: 0% 50%;
-  }
-}
-
-@keyframes hud-border-pulse {
+@keyframes logo-glitch {
   0%,
+  89%,
   100% {
-    box-shadow:
-      inset 0 1px 0 0 rgba(255, 255, 255, 0.24),
-      0 0 0 1px var(--accent-border),
-      0 18px 46px -12px var(--accent-glow);
+    transform: translate3d(0, 0, 0) skewX(0deg);
+    clip-path: inset(0 0 0 0);
   }
-  50% {
-    box-shadow:
-      inset 0 1px 0 0 rgba(255, 255, 255, 0.34),
-      0 0 0 1px var(--accent),
-      0 22px 62px -8px var(--accent-glow);
+  90% {
+    transform: translate3d(-1.5px, 0, 0) skewX(-5deg);
+    clip-path: inset(12% 0 58% 0);
+  }
+  92% {
+    transform: translate3d(2px, -0.5px, 0) skewX(4deg);
+    clip-path: inset(48% 0 16% 0);
+  }
+  94% {
+    transform: translate3d(-1px, 0.5px, 0) skewX(0deg);
+    clip-path: inset(0 0 0 0);
+  }
+  96% {
+    transform: translate3d(1px, 0, 0) skewX(-2deg);
+    clip-path: inset(28% 0 42% 0);
+  }
+  97.5% {
+    transform: translate3d(0, 0, 0) skewX(0deg);
+    clip-path: inset(0 0 0 0);
   }
 }
+
+@keyframes logo-glitch-cyan {
+  0%,
+  88%,
+  100% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0);
+  }
+  89.5% {
+    opacity: 0.85;
+    transform: translate3d(-2.5px, -0.5px, 0);
+  }
+  92% {
+    opacity: 0.7;
+    transform: translate3d(1.5px, 0.5px, 0);
+  }
+  95% {
+    opacity: 0.8;
+    transform: translate3d(-2px, 0, 0);
+  }
+  97% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes logo-glitch-magenta {
+  0%,
+  88%,
+  100% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0);
+  }
+  90% {
+    opacity: 0.85;
+    transform: translate3d(2.5px, 0.5px, 0);
+  }
+  92.5% {
+    opacity: 0.7;
+    transform: translate3d(-1.5px, -0.5px, 0);
+  }
+  95.5% {
+    opacity: 0.8;
+    transform: translate3d(2px, 0, 0);
+  }
+  97% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.lf-glitch-core {
+  animation: logo-glitch 3.6s infinite;
+  will-change: transform, clip-path;
+}
+
+.lf-glitch-cyan {
+  animation: logo-glitch-cyan 3.6s infinite;
+  will-change: transform, opacity;
+}
+
+.lf-glitch-magenta {
+  animation: logo-glitch-magenta 3.6s infinite;
+  will-change: transform, opacity;
+}
+
+/* =========================================================
+   Touch 1-Frame Micro-Glitch & Spring Interaction
+   ========================================================= */
+
+@keyframes touch-micro-glitch {
+  0% {
+    transform: translate3d(-1px, 0, 0) scale(0.97);
+    filter: drop-shadow(-1.5px 0 rgba(6, 182, 212, 0.85))
+      drop-shadow(1.5px 0 rgba(236, 72, 153, 0.85));
+  }
+  50% {
+    transform: translate3d(1px, 0, 0) scale(0.96);
+    filter: drop-shadow(1.5px 0 rgba(6, 182, 212, 0.75))
+      drop-shadow(-1.5px 0 rgba(236, 72, 153, 0.75));
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(0.97);
+    filter: none;
+  }
+}
+
+.spring-interact {
+  transition:
+    transform 120ms ease-out,
+    background-color 150ms ease,
+    border-color 150ms ease,
+    box-shadow 180ms ease,
+    opacity 150ms ease;
+}
+
+.spring-interact:active {
+  animation: touch-micro-glitch 90ms steps(2, end);
+}
+
+.accent-transition {
+  transition-property: color, background-color, border-color, box-shadow;
+  transition-duration: 220ms;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* =========================================================
+   Workout Row Completion & Timer Animations
+   ========================================================= */
 
 @keyframes levelup-neon-pulse {
   0%,
   100% {
-    border-color: rgba(52, 211, 153, 0.55);
+    border-color: rgba(16, 185, 129, 0.55);
     box-shadow:
       0 0 16px -4px rgba(16, 185, 129, 0.55),
       inset 0 0 10px -4px rgba(6, 182, 212, 0.35);
   }
   50% {
-    border-color: rgba(34, 211, 238, 0.85);
+    border-color: rgba(6, 182, 212, 0.85);
     box-shadow:
       0 0 26px -2px rgba(16, 185, 129, 0.8),
-      inset 0 0 14px -2px rgba(34, 211, 238, 0.5);
+      inset 0 0 14px -2px rgba(6, 182, 212, 0.5);
   }
 }
 
 @keyframes arcade-flash {
   0% {
     box-shadow:
-      0 0 0 1px rgba(52, 211, 153, 0.95),
+      0 0 0 1px rgba(16, 185, 129, 0.95),
       0 0 34px 2px rgba(6, 182, 212, 0.65),
-      inset 0 0 26px rgba(52, 211, 153, 0.45);
+      inset 0 0 26px rgba(16, 185, 129, 0.45);
   }
   100% {
     box-shadow:
-      0 0 0 1px rgba(16, 185, 129, 0.42),
+      0 0 0 1px rgba(16, 185, 129, 0.45),
       0 0 16px -6px rgba(16, 185, 129, 0.35),
-      inset 0 0 0 rgba(52, 211, 153, 0);
+      inset 0 0 0 rgba(16, 185, 129, 0);
   }
 }
 
@@ -185,51 +325,6 @@ body {
   }
 }
 
-@keyframes check-draw {
-  from {
-    stroke-dashoffset: 28;
-  }
-  to {
-    stroke-dashoffset: 0;
-  }
-}
-
-@keyframes timer-heartbeat-idle {
-  0%,
-  100% {
-    border-color: rgba(6, 182, 212, 0.45);
-    box-shadow:
-      inset 0 1px 0 0 rgba(255, 255, 255, 0.2),
-      0 14px 40px -10px rgba(6, 182, 212, 0.42);
-  }
-  50% {
-    border-color: rgba(34, 211, 238, 0.78);
-    box-shadow:
-      inset 0 1px 0 0 rgba(255, 255, 255, 0.28),
-      0 18px 50px -6px rgba(6, 182, 212, 0.62);
-  }
-}
-
-@keyframes timer-heartbeat-urgent {
-  0%,
-  100% {
-    transform: scale(1);
-    border-color: rgba(6, 182, 212, 0.8);
-    box-shadow:
-      inset 0 1px 0 0 rgba(255, 255, 255, 0.28),
-      0 16px 46px -6px rgba(6, 182, 212, 0.65),
-      0 0 24px -4px rgba(245, 158, 11, 0.5);
-  }
-  50% {
-    transform: scale(1.022);
-    border-color: rgba(245, 158, 11, 0.95);
-    box-shadow:
-      inset 0 1px 0 0 rgba(255, 255, 255, 0.4),
-      0 20px 60px -2px rgba(245, 158, 11, 0.82),
-      0 0 32px -2px rgba(6, 182, 212, 0.55);
-  }
-}
-
 @keyframes pill-enter {
   from {
     opacity: 0;
@@ -241,104 +336,49 @@ body {
   }
 }
 
-/* =========================================================
-   Cyber-HUD & Kinetic Glass Classes
-   ========================================================= */
-
-.aurora-layer {
-  animation: aurora-spectrum 28s linear infinite;
-  will-change: filter;
+@keyframes timer-heartbeat-idle {
+  0%,
+  100% {
+    border-color: rgba(245, 158, 11, 0.65);
+    box-shadow:
+      0 12px 36px rgba(0, 0, 0, 0.75),
+      0 0 20px rgba(245, 158, 11, 0.22);
+  }
+  50% {
+    border-color: rgba(245, 158, 11, 0.9);
+    box-shadow:
+      0 14px 40px rgba(0, 0, 0, 0.8),
+      0 0 28px rgba(245, 158, 11, 0.38);
+  }
 }
 
-.blob-1 {
-  animation: float-blob-1 18s ease-in-out infinite alternate;
-  will-change: transform;
-}
-
-.blob-2 {
-  animation: float-blob-2 22s ease-in-out infinite alternate;
-  will-change: transform;
-}
-
-.blob-3 {
-  animation: float-blob-3 24s ease-in-out infinite alternate;
-  will-change: transform;
+@keyframes timer-heartbeat-urgent {
+  0%,
+  100% {
+    transform: scale(1);
+    border-color: rgba(6, 182, 212, 0.85);
+    box-shadow:
+      0 14px 42px rgba(0, 0, 0, 0.85),
+      0 0 24px rgba(245, 158, 11, 0.55);
+  }
+  50% {
+    transform: scale(1.018);
+    border-color: rgba(245, 158, 11, 0.95);
+    box-shadow:
+      0 18px 50px rgba(0, 0, 0, 0.9),
+      0 0 34px rgba(245, 158, 11, 0.82);
+  }
 }
 
 .hud-scanlines {
-  background-image: repeating-linear-gradient(
-    0deg,
-    rgba(255, 255, 255, 0.03) 0px,
-    rgba(255, 255, 255, 0.03) 1px,
-    transparent 1px,
-    transparent 3px
+  background: repeating-linear-gradient(
+    to bottom,
+    rgba(255, 255, 255, 0) 0px,
+    rgba(255, 255, 255, 0) 2px,
+    rgba(0, 0, 0, 0.22) 3px,
+    rgba(0, 0, 0, 0.22) 4px
   );
-}
-
-.hud-grid {
-  background-image:
-    linear-gradient(to right, rgba(255, 255, 255, 0.024) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(255, 255, 255, 0.024) 1px, transparent 1px);
-  background-size: 28px 28px;
-}
-
-.hud-card {
-  position: relative;
-  background: rgba(10, 14, 24, 0.56);
-  backdrop-filter: blur(28px) saturate(150%);
-  -webkit-backdrop-filter: blur(28px) saturate(150%);
-  border: 1px solid rgba(255, 255, 255, 0.11);
-  box-shadow:
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.18),
-    0 18px 42px -16px rgba(0, 0, 0, 0.8);
-}
-
-.hud-card-hero {
-  position: relative;
-  background: linear-gradient(
-    145deg,
-    rgba(16, 22, 38, 0.72) 0%,
-    rgba(10, 14, 24, 0.55) 55%,
-    var(--accent-soft) 100%
-  );
-  background-size: 165% 165%;
-  backdrop-filter: blur(32px) saturate(160%);
-  -webkit-backdrop-filter: blur(32px) saturate(160%);
-  border: 1px solid var(--accent-border);
-  animation:
-    hud-border-pulse 3.2s ease-in-out infinite,
-    gradient-shift 12s ease infinite;
-}
-
-.glass-pill {
-  background: rgba(12, 16, 28, 0.65);
-  backdrop-filter: blur(22px) saturate(150%);
-  -webkit-backdrop-filter: blur(22px) saturate(150%);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.16);
-}
-
-.glass-spotlight {
-  background: radial-gradient(
-    120% 70% at 50% 0%,
-    var(--accent-soft) 0%,
-    transparent 65%
-  );
-}
-
-.spring-interact {
-  transition:
-    transform 300ms cubic-bezier(0.34, 1.56, 0.64, 1),
-    background-color 200ms ease,
-    border-color 200ms ease,
-    box-shadow 240ms ease,
-    opacity 180ms ease;
-}
-
-.accent-transition {
-  transition-property: color, background-color, border-color, box-shadow;
-  transition-duration: 220ms;
-  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
 }
 
 .levelup-badge {
@@ -354,28 +394,17 @@ body {
     90deg,
     transparent 0%,
     rgba(6, 182, 212, 0.12) 22%,
-    rgba(52, 211, 153, 0.45) 45%,
+    rgba(16, 185, 129, 0.45) 45%,
     rgba(255, 255, 255, 0.72) 50%,
-    rgba(34, 211, 238, 0.45) 55%,
+    rgba(6, 182, 212, 0.45) 55%,
     rgba(16, 185, 129, 0.12) 78%,
     transparent 100%
   );
   animation: laser-wave 640ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
-.check-stroke-animate {
-  stroke-dasharray: 28;
-  stroke-dashoffset: 0;
-  animation: check-draw 320ms cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
-}
-
-.check-stroke-glow {
-  filter: drop-shadow(0 0 6px rgba(52, 211, 153, 0.9))
-    drop-shadow(0 0 12px rgba(6, 182, 212, 0.7));
-}
-
 .timer-pill-enter {
-  animation: pill-enter 360ms cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+  animation: pill-enter 280ms cubic-bezier(0.2, 0, 0, 1) forwards;
 }
 
 .timer-heartbeat-idle {
@@ -387,14 +416,16 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .aurora-layer,
-  .blob-1,
-  .blob-2,
-  .blob-3,
-  .hud-card-hero,
+  .lf-glitch-core,
+  .lf-glitch-cyan,
+  .lf-glitch-magenta,
   .levelup-badge,
   .timer-heartbeat-idle,
   .timer-heartbeat-urgent {
+    animation: none;
+  }
+
+  .spring-interact:active {
     animation: none;
   }
 }

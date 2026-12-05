@@ -18,27 +18,25 @@ import {
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div
-      class="fixed inset-0 z-50 flex items-end justify-center bg-black/80 p-2.5 backdrop-blur-md sm:items-center"
+      class="fixed inset-0 z-50 flex items-end justify-center bg-black/80 p-3 backdrop-blur-md sm:items-center"
     >
       <div
-        class="hud-card relative flex max-h-[92dvh] w-full max-w-lg flex-col overflow-hidden rounded-[28px] bg-[#090D16]/95"
+        role="dialog"
+        aria-labelledby="smart-import-title"
+        class="relative flex max-h-[92dvh] w-full max-w-md flex-col overflow-hidden rounded-md border border-primary/50 border-t-on-primary-container/70 bg-surface-container/95 shadow-[0_0_36px_rgba(6,182,212,0.22)]"
       >
-        <div
-          aria-hidden="true"
-          class="hud-scanlines pointer-events-none absolute inset-0 opacity-40"
-        ></div>
-
         <!-- Modal Header -->
         <div
-          class="relative flex items-center justify-between gap-3 border-b border-white/10 px-5 py-4"
+          class="flex items-center justify-between gap-3 border-b border-outline-variant/80 px-4 py-3.5"
         >
           <div>
-            <span
-              class="font-mono text-[10px] font-black uppercase tracking-widest text-cyan-300"
-            >
-              Smart Import // Parser
+            <span class="font-mono text-[11px] font-semibold tracking-wider text-accent-magenta uppercase">
+              + LOAD NEW CARTRIDGE
             </span>
-            <h2 class="mt-0.5 text-lg font-black tracking-tight text-white">
+            <h2
+              id="smart-import-title"
+              class="mt-0.5 font-headline text-[18px] font-bold text-on-surface"
+            >
               Nuova Scheda da File / Foto
             </h2>
           </div>
@@ -47,31 +45,24 @@ import {
             type="button"
             (click)="closeModal()"
             aria-label="Chiudi modale"
-            class="glass-pill spring-interact flex min-h-[44px] min-w-[44px] items-center justify-center rounded-2xl text-zinc-300 active:scale-[0.93]"
+            class="spring-interact inline-flex min-h-12 min-w-12 items-center justify-center rounded-sm border border-outline-variant bg-surface-container-low text-on-surface hover:border-primary hover:text-primary"
           >
-            <svg class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
-              <path
-                d="M6.28 5.22a.75.75 0 0 0-1.06 1.06L8.94 10l-3.72 3.72a.75.75 0 1 0 1.06 1.06L10 11.06l3.72 3.72a.75.75 0 1 0 1.06-1.06L11.06 10l3.72-3.72a.75.75 0 0 0-1.06-1.06L10 8.94 6.28 5.22Z"
-              />
-            </svg>
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">
+              close
+            </span>
           </button>
         </div>
 
         <!-- Scrollable Body -->
-        <div class="relative flex-1 overflow-y-auto px-5 py-4">
+        <div class="flex-1 overflow-y-auto px-4 py-4">
           <!-- Upload Buttons (PDF / Excel / CSV + Camera / Photo) -->
           <div class="grid grid-cols-2 gap-2.5">
             <label
-              class="spring-interact flex min-h-[54px] cursor-pointer items-center justify-center gap-2 rounded-2xl border border-cyan-400/35 bg-cyan-500/12 px-3 text-center text-xs font-extrabold text-cyan-200 active:scale-[0.93]"
+              class="spring-interact flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-sm border border-primary/50 bg-primary-container/50 px-3 text-center font-mono text-[12px] font-semibold text-on-primary-container uppercase"
             >
-              <svg class="h-4 w-4 shrink-0" viewBox="0 0 20 20" fill="currentColor">
-                <path
-                  d="M9.25 13.25a.75.75 0 0 0 1.5 0V4.636l2.955 3.129a.75.75 0 0 0 1.09-1.03l-4.25-4.5a.75.75 0 0 0-1.09 0l-4.25 4.5a.75.75 0 1 0 1.09 1.03L9.25 4.636v8.614Z"
-                />
-                <path
-                  d="M3.5 12.75a.75.75 0 0 0-1.5 0v2.5A2.75 2.75 0 0 0 4.75 18h10.5A2.75 2.75 0 0 0 18 15.25v-2.5a.75.75 0 0 0-1.5 0v2.5c0 .69-.56 1.25-1.25 1.25H4.75c-.69 0-1.25-.56-1.25-1.25v-2.5Z"
-                />
-              </svg>
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">
+                upload_file
+              </span>
               <span>PDF / Excel / CSV</span>
               <input
                 type="file"
@@ -82,15 +73,11 @@ import {
             </label>
 
             <label
-              class="spring-interact flex min-h-[54px] cursor-pointer items-center justify-center gap-2 rounded-2xl border border-amber-400/35 bg-amber-500/12 px-3 text-center text-xs font-extrabold text-amber-200 active:scale-[0.93]"
+              class="spring-interact flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-sm border border-secondary/50 bg-secondary-container/50 px-3 text-center font-mono text-[12px] font-semibold text-on-secondary-container uppercase"
             >
-              <svg class="h-4 w-4 shrink-0" viewBox="0 0 20 20" fill="currentColor">
-                <path
-                  fill-rule="evenodd"
-                  d="M1 8a2 2 0 0 1 2-2h.93a2 2 0 0 0 1.664-.89l.812-1.22A2 2 0 0 1 8.07 3h3.86a2 2 0 0 1 1.664.89l.812 1.22A2 2 0 0 0 16.07 6H17a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8Zm13.5 3a4.5 4.5 0 1 1-9 0 4.5 4.5 0 0 1 9 0ZM10 14a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z"
-                  clip-rule="evenodd"
-                />
-              </svg>
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">
+                photo_camera
+              </span>
               <span>Foto Scheda</span>
               <input
                 type="file"
@@ -107,26 +94,26 @@ import {
             <button
               type="button"
               (click)="showPasteArea.set(!showPasteArea())"
-              class="font-mono text-[11px] font-bold uppercase tracking-wider text-cyan-300/85 underline-offset-4 hover:underline"
+              class="font-mono text-[11px] font-semibold tracking-wider text-primary uppercase underline-offset-4 hover:underline"
             >
               {{ showPasteArea() ? '− Nascondi incolla testo' : '+ Oppure incolla testo scheda' }}
             </button>
 
             @if (showPasteArea()) {
-              <div class="mt-2 rounded-2xl border border-white/10 bg-white/[0.03] p-3">
+              <div class="mt-2 rounded-sm border border-outline-variant bg-surface-container-low p-3">
                 <textarea
                   rows="3"
                   [value]="pasteText()"
                   (input)="onPasteInput($event)"
                   placeholder="Es:&#10;Panca Inclinata Multipower 4x8-10 120s&#10;Lat Machine Avanti 4x8-12 90s"
-                  class="w-full rounded-xl border border-white/10 bg-black/35 p-2.5 text-xs text-white placeholder-zinc-500 outline-none focus:border-cyan-400/60"
+                  class="w-full rounded-sm border border-outline-variant bg-surface-container p-2.5 font-body text-[12px] text-on-surface placeholder-outline outline-none focus:border-primary"
                 ></textarea>
                 <button
                   type="button"
                   (click)="parsePastedText()"
-                  class="spring-interact mt-2 min-h-[44px] w-full rounded-xl border border-cyan-400/35 bg-cyan-500/20 text-xs font-black uppercase tracking-wider text-cyan-200 active:scale-[0.93]"
+                  class="spring-interact mt-2 min-h-12 w-full rounded-sm border border-primary/50 bg-primary-container font-label text-[12px] font-bold tracking-wider text-on-primary-container uppercase"
                 >
-                  Analizza Testo
+                  ANALIZZA TESTO
                 </button>
               </div>
             }
@@ -135,7 +122,7 @@ import {
           <!-- Info Message -->
           @if (infoMessage(); as info) {
             <div
-              class="mt-3 rounded-2xl border border-cyan-400/30 bg-cyan-500/10 px-3.5 py-2.5 text-xs leading-relaxed text-cyan-100"
+              class="mt-3 rounded-sm border border-primary/40 bg-primary-container/40 px-3 py-2.5 font-body text-[12px] leading-relaxed text-on-primary-container"
             >
               {{ info }}
             </div>
@@ -144,7 +131,7 @@ import {
           <!-- Uploaded Photo Reference Preview -->
           @if (previewImageUrl(); as imgUrl) {
             <div
-              class="mt-3 overflow-hidden rounded-2xl border border-white/12 bg-black/40"
+              class="mt-3 overflow-hidden rounded-sm border border-outline-variant bg-surface-container-low"
             >
               <img
                 [src]="imgUrl"
@@ -157,7 +144,7 @@ import {
           <!-- Workout Metadata Form -->
           <div class="mt-4 space-y-3">
             <div>
-              <label class="block font-mono text-[10px] font-bold uppercase tracking-wider text-zinc-400">
+              <label class="block font-mono text-[11px] font-semibold tracking-wider text-on-surface-variant uppercase">
                 Nome Scheda
               </label>
               <input
@@ -165,13 +152,13 @@ import {
                 [value]="draft().name"
                 (input)="updateDraftName($event)"
                 placeholder="Es. Upper Body A"
-                class="mt-1 min-h-[46px] w-full rounded-xl border border-white/12 bg-white/[0.04] px-3 text-sm font-bold text-white outline-none focus:border-cyan-400/70"
+                class="mt-1 min-h-12 w-full rounded-sm border border-outline-variant bg-surface-container-low px-3 font-headline text-[14px] font-bold text-on-surface outline-none focus:border-primary"
               />
             </div>
 
             <!-- Split Selector Pills -->
             <div>
-              <span class="block font-mono text-[10px] font-bold uppercase tracking-wider text-zinc-400">
+              <span class="block font-mono text-[11px] font-semibold tracking-wider text-on-surface-variant uppercase">
                 Split Rotazione
               </span>
               <div class="mt-1.5 grid grid-cols-3 gap-2">
@@ -181,9 +168,9 @@ import {
                     type="button"
                     [attr.data-split]="split"
                     (click)="setSplitType(split)"
-                    class="spring-interact min-h-[44px] rounded-xl border font-mono text-[11px] font-black uppercase tracking-wider active:scale-[0.93]"
+                    class="spring-interact min-h-12 rounded-sm border font-mono text-[11px] font-bold tracking-wider uppercase"
                     [style.background-color]="
-                      selected ? 'var(--accent)' : 'rgba(255,255,255,0.04)'
+                      selected ? 'var(--accent)' : 'rgba(11, 14, 23, 0.9)'
                     "
                     [style.border-color]="
                       selected ? 'transparent' : 'var(--accent-border)'
@@ -199,7 +186,7 @@ import {
             </div>
 
             <div>
-              <label class="block font-mono text-[10px] font-bold uppercase tracking-wider text-zinc-400">
+              <label class="block font-mono text-[11px] font-semibold tracking-wider text-on-surface-variant uppercase">
                 Descrizione (opzionale)
               </label>
               <input
@@ -207,7 +194,7 @@ import {
                 [value]="draft().description"
                 (input)="updateDraftDescription($event)"
                 placeholder="Es. Focus petto e dorso"
-                class="mt-1 min-h-[44px] w-full rounded-xl border border-white/12 bg-white/[0.04] px-3 text-xs font-medium text-zinc-200 outline-none focus:border-cyan-400/70"
+                class="mt-1 min-h-12 w-full rounded-sm border border-outline-variant bg-surface-container-low px-3 font-body text-[13px] text-on-surface outline-none focus:border-primary"
               />
             </div>
           </div>
@@ -215,25 +202,25 @@ import {
           <!-- Parsed / Editable Exercises -->
           <div class="mt-5">
             <div class="mb-2 flex items-center justify-between">
-              <span class="font-mono text-[10px] font-black uppercase tracking-widest text-zinc-400">
+              <span class="font-mono text-[11px] font-semibold tracking-wider text-on-surface-variant uppercase">
                 Esercizi ({{ draft().exercises.length }})
               </span>
               <button
                 type="button"
                 (click)="addExerciseRow()"
-                class="spring-interact rounded-xl border border-emerald-400/35 bg-emerald-500/15 px-3 py-1.5 font-mono text-[10px] font-black uppercase tracking-wider text-emerald-300 active:scale-[0.93]"
+                class="spring-interact rounded-sm border border-tertiary/50 bg-tertiary-container/60 px-3 py-1.5 font-mono text-[11px] font-bold tracking-wider text-tertiary uppercase"
               >
-                + Aggiungi
+                + AGGIUNGI
               </button>
             </div>
 
             <div class="flex flex-col gap-2.5">
               @for (ex of draft().exercises; track ex.localId; let idx = $index) {
                 <div
-                  class="rounded-2xl border border-white/10 bg-white/[0.03] p-3"
+                  class="rounded-sm border border-outline-variant/80 bg-surface-container-low/90 p-3"
                 >
                   <div class="flex items-center gap-2">
-                    <span class="font-mono text-[11px] font-black text-zinc-500 tabular-nums">
+                    <span class="font-mono text-[12px] font-semibold text-primary tabular-nums">
                       #{{ idx + 1 }}
                     </span>
                     <input
@@ -241,14 +228,14 @@ import {
                       [value]="ex.name"
                       (input)="updateExerciseField(ex.localId, 'name', $event)"
                       placeholder="Nome esercizio"
-                      class="min-h-[42px] flex-1 rounded-xl border border-white/10 bg-black/30 px-2.5 text-xs font-bold text-white outline-none focus:border-cyan-400/60"
+                      class="min-h-11 flex-1 rounded-sm border border-outline-variant bg-surface-container px-2.5 font-body text-[13px] font-bold text-on-surface outline-none focus:border-primary"
                     />
                     @if (draft().exercises.length > 1) {
                       <button
                         type="button"
                         (click)="removeExerciseRow(ex.localId)"
                         aria-label="Elimina esercizio"
-                        class="spring-interact flex min-h-[42px] min-w-[42px] items-center justify-center rounded-xl border border-rose-500/30 bg-rose-500/10 text-xs font-bold text-rose-300 active:scale-[0.93]"
+                        class="spring-interact flex min-h-11 min-w-11 items-center justify-center rounded-sm border border-error/40 bg-on-error/40 font-mono text-xs font-bold text-error"
                       >
                         ✕
                       </button>
@@ -261,7 +248,7 @@ import {
                       [value]="ex.muscle_group"
                       (input)="updateExerciseField(ex.localId, 'muscle_group', $event)"
                       placeholder="Gruppo"
-                      class="col-span-2 min-h-[40px] rounded-xl border border-white/10 bg-black/30 px-2 text-[11px] font-semibold text-zinc-200 outline-none focus:border-cyan-400/60"
+                      class="col-span-2 min-h-10 rounded-sm border border-outline-variant bg-surface-container px-2 font-body text-[12px] text-on-surface outline-none focus:border-primary"
                     />
                     <input
                       type="number"
@@ -270,14 +257,14 @@ import {
                       [value]="ex.target_sets"
                       (input)="updateExerciseNumber(ex.localId, 'target_sets', $event)"
                       placeholder="Serie"
-                      class="min-h-[40px] rounded-xl border border-white/10 bg-black/30 px-2 text-center text-xs font-bold text-white tabular-nums outline-none focus:border-cyan-400/60"
+                      class="min-h-10 rounded-sm border border-outline-variant bg-surface-container px-2 text-center font-mono text-[12px] font-bold text-on-surface tabular-nums outline-none focus:border-primary"
                     />
                     <input
                       type="text"
                       [value]="ex.target_reps"
                       (input)="updateExerciseField(ex.localId, 'target_reps', $event)"
                       placeholder="Reps"
-                      class="min-h-[40px] rounded-xl border border-white/10 bg-black/30 px-2 text-center text-xs font-bold text-white tabular-nums outline-none focus:border-cyan-400/60"
+                      class="min-h-10 rounded-sm border border-outline-variant bg-surface-container px-2 text-center font-mono text-[12px] font-bold text-on-surface tabular-nums outline-none focus:border-primary"
                     />
                   </div>
                 </div>
@@ -287,7 +274,7 @@ import {
 
           @if (errorMessage(); as err) {
             <div
-              class="mt-3 rounded-2xl border border-rose-500/40 bg-rose-500/12 px-3.5 py-2.5 text-xs font-semibold text-rose-200"
+              class="mt-3 rounded-sm border border-error/50 bg-on-error/60 px-3 py-2.5 font-body text-[12px] font-semibold text-error"
             >
               {{ err }}
             </div>
@@ -296,26 +283,26 @@ import {
 
         <!-- Modal Footer -->
         <div
-          class="relative flex gap-2 border-t border-white/10 bg-[#070B12]/90 px-5 py-4"
+          class="flex gap-2 border-t border-outline-variant/80 bg-surface-container-low/95 px-4 py-3.5"
         >
           <button
             type="button"
             (click)="closeModal()"
-            class="glass-pill spring-interact min-h-[50px] rounded-2xl px-4 text-xs font-bold uppercase tracking-wider text-zinc-300 active:scale-[0.93]"
+            class="spring-interact min-h-12 rounded-sm border border-outline-variant bg-surface-container px-4 font-label text-[12px] font-bold text-on-surface-variant uppercase"
           >
-            Annulla
+            CANCEL
           </button>
 
           <button
             type="button"
             [disabled]="isSaving()"
             (click)="saveWorkout()"
-            class="spring-interact min-h-[50px] flex-1 rounded-2xl bg-gradient-to-r from-emerald-400 to-cyan-400 px-4 text-xs font-black uppercase tracking-wider text-[#05070D] shadow-[0_12px_26px_-6px_rgba(16,185,129,0.65)] active:scale-[0.93] disabled:opacity-60"
+            class="spring-interact min-h-12 flex-1 rounded-sm bg-primary px-4 font-label text-[12px] font-bold tracking-wider text-on-primary uppercase shadow-[0_0_20px_rgba(6,182,212,0.35)] disabled:opacity-60"
           >
             @if (isSaving()) {
-              Salvataggio...
+              SAVING...
             } @else {
-              Salva Scheda su Supabase
+              SAVE CARTRIDGE
             }
           </button>
         </div>

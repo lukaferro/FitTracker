@@ -14,10 +14,22 @@ export const routes: Routes = [
       ),
   },
   {
+    path: 'stats',
+    loadComponent: () =>
+      import('./features/stats/stats.component').then((m) => m.StatsComponent),
+  },
+  {
     path: 'history',
     loadComponent: () =>
       import('./features/history/history.component').then(
         (m) => m.HistoryComponent
+      ),
+  },
+  {
+    path: 'character',
+    loadComponent: () =>
+      import('./features/character/character.component').then(
+        (m) => m.CharacterComponent
       ),
   },
   {

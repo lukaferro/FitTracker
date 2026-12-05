@@ -19,11 +19,19 @@ import {
 } from '../../core/models';
 import { TimerService } from '../../core/services/timer.service';
 import { WorkoutService } from '../../core/services/workout.service';
+import { computeSessionXp } from '../shared/rpg-stats.util';
 import {
   ExerciseCardComponent,
   SetFieldChangeEvent,
 } from './exercise-card.component';
 import { RestTimerBarComponent } from './rest-timer-bar.component';
+
+interface SessionPersonalRecord {
+  exerciseId: string;
+  exerciseName: string;
+  weightKg: number;
+  reps: number;
+}
 
 @Component({
   selector: 'app-active-workout',
@@ -34,153 +42,81 @@ import { RestTimerBarComponent } from './rest-timer-bar.component';
       [attr.data-split]="workout()?.split_type ?? 'UPPER'"
       class="relative flex min-h-dvh flex-col"
     >
-      <!-- Living Aurora Spectrum + Split Accent Mesh Background -->
-      <div
-        aria-hidden="true"
-        class="aurora-layer pointer-events-none fixed inset-0 -z-10 overflow-hidden"
-      >
-        <div
-          class="blob-1 absolute -top-28 -right-24 h-96 w-96 rounded-full opacity-28 blur-[125px] accent-transition"
-          style="background-color: var(--accent)"
-        ></div>
-        <div
-          class="blob-2 absolute top-1/3 -left-24 h-96 w-96 rounded-full bg-violet-600/20 blur-[120px]"
-        ></div>
-        <div
-          class="blob-3 absolute -bottom-28 right-1/5 h-88 w-88 rounded-full bg-cyan-500/20 blur-[120px]"
-        ></div>
-      </div>
-
-      <!-- Sticky Cyber-HUD Header -->
+      <!-- Contextual Arcade Stage Header -->
       <header
-        class="sticky top-0 z-30 border-b border-white/10 bg-[#060912]/78 px-4 py-3 backdrop-blur-2xl"
+        class="sticky top-0 z-30 flex items-center justify-between gap-2 border-b border-outline-variant/80 bg-surface/90 px-4 py-3 backdrop-blur-xl"
       >
-        <div class="flex items-center justify-between gap-2.5">
+        <div class="flex min-w-0 items-center gap-3">
           <button
             type="button"
             (click)="goHome()"
             aria-label="Torna alla Home"
-            class="glass-pill spring-interact flex min-h-[44px] min-w-[44px] items-center justify-center rounded-2xl text-zinc-200 active:scale-[0.93]"
+            class="spring-interact inline-flex min-h-12 min-w-12 shrink-0 items-center justify-center rounded-sm border border-outline-variant/80 border-t-on-surface/20 bg-surface-container/80 text-on-surface backdrop-blur-md hover:border-primary hover:text-primary"
           >
-            <svg class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
-              <path
-                fill-rule="evenodd"
-                d="M17 10a.75.75 0 0 1-.75.75H5.612l4.158 3.96a.75.75 0 1 1-1.04 1.08l-5.5-5.25a.75.75 0 0 1 0-1.08l5.5-5.25a.75.75 0 1 1 1.04 1.08L5.612 9.25H16.25A.75.75 0 0 1 17 10Z"
-                clip-rule="evenodd"
-              />
-            </svg>
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">
+              arrow_back
+            </span>
           </button>
 
-          <div class="min-w-0 flex-1 px-1">
-            <div class="flex flex-wrap items-center gap-1.5">
-              @if (workout(); as w) {
-                <span
-                  class="rounded-lg border px-2 py-0.5 font-mono text-[10px] font-black uppercase tracking-wider"
-                  style="
-                    background-color: var(--accent-soft);
-                    border-color: var(--accent-border);
-                    color: var(--accent);
-                  "
-                >
-                  {{ splitLabel(w.split_type) }}
-                </span>
-              }
-              <span
-                class="font-mono text-xs font-bold text-zinc-200 tabular-nums"
-              >
+          <div class="flex min-w-0 flex-col">
+            @if (workout(); as w) {
+              <span class="font-label text-[12px] tracking-wider text-primary uppercase">
+                STAGE · {{ splitLabel(w.split_type) }}
+              </span>
+            }
+            <div class="flex items-center gap-2">
+              <h1 class="truncate font-headline text-[16px] font-bold text-on-surface">
+                {{ workout()?.name ?? 'Loading...' }}
+              </h1>
+              <span class="shrink-0 font-mono text-[12px] font-semibold text-secondary tabular-nums">
                 {{ formattedElapsed() }}
               </span>
-
-              <!-- Arcade Combo Counter Pill -->
-              <span
-                class="inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 font-mono text-[10px] font-black uppercase tracking-wider tabular-nums accent-transition"
-                [style.background-color]="
-                  completedSetsCount() > 0
-                    ? 'rgba(16, 185, 129, 0.18)'
-                    : 'rgba(255, 255, 255, 0.05)'
-                "
-                [style.border-color]="
-                  completedSetsCount() > 0
-                    ? 'rgba(52, 211, 153, 0.5)'
-                    : 'rgba(255, 255, 255, 0.1)'
-                "
-                [style.color]="completedSetsCount() > 0 ? '#6EE7B7' : '#A1A1AA'"
-                [style.box-shadow]="
-                  completedSetsCount() > 0
-                    ? '0 0 14px -2px rgba(16, 185, 129, 0.55)'
-                    : 'none'
-                "
-              >
-                COMBO ×{{ completedSetsCount() }}
-              </span>
-            </div>
-
-            <h1
-              class="mt-0.5 truncate text-sm font-black tracking-tight text-white"
-            >
-              {{ workout()?.name ?? 'Caricamento...' }}
-            </h1>
-          </div>
-
-          <button
-            type="button"
-            (click)="openFinishModal()"
-            class="spring-interact min-h-[44px] shrink-0 rounded-2xl px-4 text-xs font-black uppercase tracking-wider active:scale-[0.93]"
-            style="
-              background-color: var(--accent);
-              color: var(--accent-contrast);
-              box-shadow: 0 8px 24px -6px var(--accent-glow);
-            "
-          >
-            Termina
-          </button>
-        </div>
-
-        <!-- Luminous XP / Session Progress Bar -->
-        <div class="mt-3 flex items-center gap-2">
-          <div class="relative h-1.5 flex-1 overflow-hidden rounded-full bg-white/10">
-            <div
-              class="relative h-full rounded-full transition-[width] duration-300 ease-out"
-              [style.width.%]="progressPercent()"
-              style="
-                background-color: var(--accent);
-                box-shadow: 0 0 14px var(--accent-glow);
-              "
-            >
-              @if (progressPercent() > 0) {
-                <span
-                  class="absolute top-1/2 right-0 h-2.5 w-2.5 -translate-y-1/2 translate-x-1/2 rounded-full bg-white"
-                  style="box-shadow: 0 0 10px 2px var(--accent)"
-                ></span>
-              }
             </div>
           </div>
-          <span
-            class="font-mono text-[10px] font-bold text-zinc-400 tabular-nums"
-          >
-            {{ completedSetsCount() }}/{{ totalTargetSets() }}
-          </span>
         </div>
+
+        <!-- Finish Action -->
+        <button
+          type="button"
+          (click)="openFinishModal()"
+          class="spring-interact inline-flex min-h-12 shrink-0 items-center justify-center rounded-sm bg-primary px-4 font-label text-[13px] font-bold tracking-wider text-on-primary uppercase shadow-[0_0_16px_rgba(6,182,212,0.35)] hover:bg-on-primary-container"
+        >
+          CLEAR
+        </button>
       </header>
+
+      <!-- Combo & Set Progress Strip -->
+      <div
+        class="relative z-10 flex items-center justify-between gap-2 px-4 pt-3 pb-1"
+      >
+        <span
+          class="rounded-sm border border-accent-magenta/50 bg-magenta-container px-2 py-1 font-mono text-[12px] font-semibold text-on-magenta-container uppercase tabular-nums"
+        >
+          {{ completedSetsCount() }}X COMBO
+        </span>
+        <span class="font-mono text-[12px] font-semibold text-tertiary uppercase tabular-nums">
+          {{ completedSetsCount() }} / {{ totalTargetSets() }} SETS · +{{ sessionXp() }} XP
+        </span>
+      </div>
 
       <!-- Offline / Pending Sync Banner -->
       @if (!workoutService.isOnline() || workoutService.pendingSyncCount() > 0) {
         <div
-          class="hud-card mx-4 mt-3 flex items-center justify-between gap-2 rounded-2xl border-amber-400/40 bg-amber-500/12 px-3.5 py-2.5 text-xs font-semibold text-amber-200"
+          class="mx-4 mt-2 flex items-center justify-between gap-2 rounded-sm border border-secondary/50 bg-secondary-container/70 px-3 py-2 font-mono text-[11px] font-semibold text-on-secondary-container"
         >
           <span>
             @if (!workoutService.isOnline()) {
-              Connessione assente: serie salvate in cache locale.
+              OFFLINE MODE · Serie salvate in cache locale
             } @else {
-              Sync in coda ({{ workoutService.pendingSyncCount() }})...
+              SYNC QUEUE ({{ workoutService.pendingSyncCount() }})...
             }
           </span>
         </div>
       }
 
-      <!-- Main Content -->
+      <!-- Main Exercise Stack -->
       <main
-        class="flex-1 px-4 pt-4"
+        class="relative z-10 flex-1 px-4 pt-3"
         [class.pb-40]="timerService.isActive()"
         [class.pb-12]="!timerService.isActive()"
       >
@@ -188,28 +124,29 @@ import { RestTimerBarComponent } from './rest-timer-bar.component';
           <div class="flex flex-col gap-4">
             @for (item of [1, 2, 3]; track item) {
               <div
-                class="hud-card h-56 animate-pulse rounded-[26px]"
+                class="h-56 animate-pulse rounded-md border border-outline-variant/60 bg-surface-container/70"
               ></div>
             }
           </div>
         } @else if (loadError(); as err) {
           <div
-            class="hud-card rounded-3xl border-rose-500/40 bg-rose-500/[0.08] p-6 text-center"
+            class="rounded-md border border-error/50 bg-surface-container/85 p-6 text-center"
           >
-            <p class="text-sm font-bold text-rose-200">{{ err }}</p>
+            <p class="font-body text-sm font-bold text-error">{{ err }}</p>
             <button
               type="button"
               (click)="goHome()"
-              class="spring-interact mt-4 min-h-[48px] rounded-2xl border border-white/12 bg-white/10 px-5 text-sm font-bold text-white active:scale-[0.93]"
+              class="spring-interact mt-4 min-h-12 rounded-sm border border-outline bg-surface-container-low px-5 font-label text-xs font-bold text-on-surface uppercase"
             >
-              Torna alla Home
+              RETURN HOME
             </button>
           </div>
         } @else if (workout(); as w) {
           <div class="flex flex-col gap-4">
-            @for (ex of w.exercises; track ex.id) {
+            @for (ex of w.exercises; track ex.id; let idx = $index) {
               <app-exercise-card
                 [exercise]="ex"
+                [waveIndex]="idx + 1"
                 [sets]="setsByExercise().get(ex.id) ?? []"
                 [history]="historyByExercise().get(ex.id)"
                 (fieldChanged)="onSetFieldChanged(ex.id, $event)"
@@ -223,129 +160,184 @@ import { RestTimerBarComponent } from './rest-timer-bar.component';
         }
       </main>
 
-      <!-- Floating Capsule Rest Timer -->
+      <!-- Glowing Segmented Arcade Rest Timer Bar (Replaces Bottom Nav during Workout) -->
       <app-rest-timer-bar />
 
-      <!-- Finish Mission Cyber-HUD Modal -->
+      <!-- Stage Clear Celebratory Modal (Stitch stage_clear_modal) -->
       @if (showFinishModal()) {
         <div
-          class="fixed inset-0 z-50 flex items-end justify-center bg-black/75 p-3 backdrop-blur-md sm:items-center"
+          class="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-md"
         >
-          <div
-            class="hud-card relative w-full max-w-lg overflow-hidden rounded-[28px] bg-[#0B101B]/92 p-5"
+          <article
+            role="dialog"
+            aria-labelledby="stage-clear-title"
+            class="relative z-10 flex max-h-[92dvh] w-full max-w-md flex-col gap-4 overflow-y-auto rounded-md border-2 border-primary border-t-secondary bg-surface-container/95 p-5 shadow-[0_0_48px_rgba(6,182,212,0.28),0_0_24px_rgba(245,158,11,0.18)] backdrop-blur-xl"
           >
-            <div
-              aria-hidden="true"
-              class="hud-scanlines pointer-events-none absolute inset-0 opacity-45"
-            ></div>
-
-            <div class="relative">
-              <span
-                class="font-mono text-[10px] font-black uppercase tracking-widest text-emerald-400"
+            <!-- Top Trophy & Level Banner -->
+            <header class="flex flex-col items-center gap-2 text-center">
+              <div
+                class="flex h-14 w-14 items-center justify-center rounded-sm border border-secondary bg-secondary-container text-secondary shadow-[0_0_24px_rgba(245,158,11,0.45)]"
               >
-                Mission Debrief
-              </span>
-              <h2 class="mt-0.5 text-xl font-black tracking-tight text-white">
-                Concludi Allenamento
-              </h2>
-              <p class="mt-1 text-xs text-zinc-400">
-                Controlla la telemetria prima di archiviare la seduta.
-              </p>
-
-              <!-- Summary Metrics -->
-              <div class="mt-4 grid grid-cols-3 gap-2.5">
-                <div class="glass-pill rounded-2xl p-3">
-                  <span
-                    class="block font-mono text-[10px] font-bold uppercase tracking-wider text-zinc-400"
-                  >
-                    Durata
-                  </span>
-                  <span
-                    class="mt-1 block text-lg font-black text-white tabular-nums"
-                  >
-                    {{ elapsedMinutes() }} min
-                  </span>
-                </div>
-
-                <div
-                  class="glass-pill rounded-2xl border-emerald-400/40 p-3 shadow-[0_0_20px_-8px_rgba(16,185,129,0.65)]"
+                <span
+                  class="material-symbols-outlined text-[28px]"
+                  style="font-variation-settings: 'FILL' 1;"
+                  aria-hidden="true"
                 >
-                  <span
-                    class="block font-mono text-[10px] font-bold uppercase tracking-wider text-zinc-400"
-                  >
-                    Combo
-                  </span>
-                  <span
-                    class="mt-1 block text-lg font-black text-emerald-400 tabular-nums"
-                  >
-                    {{ completedSetsCount() }}
-                  </span>
-                </div>
-
-                <div class="glass-pill rounded-2xl p-3">
-                  <span
-                    class="block font-mono text-[10px] font-bold uppercase tracking-wider text-zinc-400"
-                  >
-                    Volume
-                  </span>
-                  <span
-                    class="mt-1 block text-lg font-black text-cyan-300 tabular-nums"
-                  >
-                    {{ totalVolumeKg() }} kg
-                  </span>
-                </div>
+                  emoji_events
+                </span>
               </div>
 
-              <!-- Optional Session Notes -->
-              <label class="mt-4 block">
-                <span class="text-xs font-bold text-zinc-300">
-                  Note seduta (opzionale)
+              <span
+                class="rounded-sm border border-accent-magenta bg-magenta-container px-3 py-1 font-label text-[11px] text-on-magenta-container uppercase"
+              >
+                MISSION DEBRIEF · {{ completedSetsCount() }} SETS
+              </span>
+
+              <h2
+                id="stage-clear-title"
+                class="font-display text-[22px] leading-7 font-bold text-on-surface"
+              >
+                STAGE CLEAR!
+              </h2>
+
+              <p class="font-body text-[12px] text-on-surface-variant">
+                {{ workout()?.name }} completed in {{ formattedElapsed() }} ({{ elapsedMinutes() }} min)
+              </p>
+            </header>
+
+            <!-- XP Gained & Volume Score -->
+            <div
+              class="flex items-center justify-between rounded-sm border border-primary/40 bg-surface-container-low p-3"
+            >
+              <div class="flex flex-col">
+                <span class="font-mono text-[11px] font-semibold text-on-surface-variant uppercase">
+                  XP GAINED
                 </span>
-                <textarea
-                  rows="2"
-                  [value]="sessionNotes()"
-                  (input)="onNotesInput($event)"
-                  placeholder="Es. Ottime sensazioni su panca, spalla ok..."
-                  class="mt-1.5 w-full rounded-2xl border border-white/12 bg-white/[0.04] p-3 text-sm text-white placeholder-zinc-500 outline-none transition-[border-color,box-shadow] focus:border-emerald-400/65 focus:shadow-[0_0_16px_-2px_rgba(16,185,129,0.4)]"
-                ></textarea>
-              </label>
-
-              <div class="mt-5 flex flex-col gap-2.5">
-                <button
-                  type="button"
-                  [disabled]="isCompleting()"
-                  (click)="confirmFinish()"
-                  class="spring-interact min-h-[50px] w-full rounded-2xl bg-gradient-to-r from-emerald-400 to-cyan-400 px-4 text-sm font-black uppercase tracking-wider text-[#05070D] shadow-[0_12px_28px_-4px_rgba(16,185,129,0.7)] active:scale-[0.93] disabled:opacity-60"
-                >
-                  @if (isCompleting()) {
-                    Salvataggio in corso...
-                  } @else {
-                    Salva e Concludi
-                  }
-                </button>
-
-                <div class="flex gap-2">
-                  <button
-                    type="button"
-                    (click)="showFinishModal.set(false)"
-                    class="glass-pill spring-interact min-h-[48px] flex-1 rounded-2xl px-4 text-sm font-bold text-zinc-200 active:scale-[0.93]"
-                  >
-                    Continua
-                  </button>
-
-                  @if (completedSetsCount() === 0) {
-                    <button
-                      type="button"
-                      (click)="discardEmptyWorkout()"
-                      class="spring-interact min-h-[48px] rounded-2xl border border-rose-500/40 bg-rose-500/15 px-4 text-sm font-bold text-rose-300 active:scale-[0.93]"
-                    >
-                      Annulla seduta
-                    </button>
-                  }
-                </div>
+                <span class="font-mono text-[22px] font-bold text-primary tabular-nums">
+                  +{{ sessionXp() }} XP
+                </span>
+              </div>
+              <div class="flex flex-col text-right">
+                <span class="font-mono text-[11px] font-semibold text-on-surface-variant uppercase">
+                  TOTAL VOLUME
+                </span>
+                <span class="font-mono text-[16px] font-bold text-secondary tabular-nums">
+                  {{ totalVolumeKg() }} kg
+                </span>
               </div>
             </div>
-          </div>
+
+            <!-- Stat Boosts (+STR / +END) -->
+            <section aria-label="Stat Boosts" class="flex flex-col gap-2">
+              <h3 class="font-label text-[12px] text-on-surface-variant uppercase">
+                STAT BOOSTS
+              </h3>
+              <div class="grid grid-cols-2 gap-2">
+                <div
+                  class="flex items-center justify-between rounded-sm border border-primary/50 bg-primary-container/60 p-3"
+                >
+                  <span class="font-mono text-[12px] font-semibold text-on-primary-container uppercase">
+                    STR
+                  </span>
+                  <span class="font-mono text-[16px] font-bold text-primary tabular-nums">
+                    +{{ strBoost() }}
+                  </span>
+                </div>
+                <div
+                  class="flex items-center justify-between rounded-sm border border-secondary/50 bg-secondary-container/60 p-3"
+                >
+                  <span class="font-mono text-[12px] font-semibold text-on-secondary-container uppercase">
+                    END
+                  </span>
+                  <span class="font-mono text-[16px] font-bold text-secondary tabular-nums">
+                    +{{ endBoost() }}
+                  </span>
+                </div>
+              </div>
+            </section>
+
+            <!-- New Personal Records (Detected Live) -->
+            @if (personalRecords().length > 0) {
+              <section aria-label="New Personal Records" class="flex flex-col gap-2">
+                <h3 class="font-label text-[12px] text-tertiary uppercase">
+                  NEW PERSONAL RECORD
+                </h3>
+                <div class="flex flex-col gap-1.5">
+                  @for (pr of personalRecords(); track pr.exerciseId) {
+                    <div
+                      class="flex items-center justify-between gap-2 rounded-sm border border-tertiary bg-tertiary-container/40 p-3"
+                    >
+                      <div class="flex min-w-0 items-center gap-2">
+                        <span
+                          class="material-symbols-outlined shrink-0 text-[18px] text-tertiary"
+                          style="font-variation-settings: 'FILL' 1;"
+                          aria-hidden="true"
+                        >
+                          military_tech
+                        </span>
+                        <span class="truncate font-headline text-[14px] font-bold text-on-surface">
+                          {{ pr.exerciseName }}
+                        </span>
+                      </div>
+                      <span class="shrink-0 font-mono text-[15px] font-bold text-tertiary tabular-nums">
+                        {{ pr.weightKg }} kg × {{ pr.reps }}
+                      </span>
+                    </div>
+                  }
+                </div>
+              </section>
+            }
+
+            <!-- Optional Session Notes -->
+            <label class="flex flex-col gap-1.5">
+              <span class="font-mono text-[11px] font-semibold text-on-surface-variant uppercase">
+                MISSION LOG NOTES (OPTIONAL)
+              </span>
+              <textarea
+                rows="2"
+                [value]="sessionNotes()"
+                (input)="onNotesInput($event)"
+                placeholder="Es. Ottime sensazioni su panca, spalla ok..."
+                class="w-full rounded-sm border border-outline-variant bg-surface-container-low p-2.5 font-body text-[13px] text-on-surface placeholder-outline outline-none focus:border-primary"
+              ></textarea>
+            </label>
+
+            <!-- Claim & Continue / Resume / Discard -->
+            <div class="flex flex-col gap-2">
+              <button
+                type="button"
+                [disabled]="isCompleting()"
+                (click)="confirmFinish()"
+                class="spring-interact flex min-h-12 w-full items-center justify-center gap-2 rounded-sm bg-primary px-6 py-3 font-label text-[13px] font-bold tracking-wider text-on-primary uppercase shadow-[0_0_24px_rgba(6,182,212,0.4)] hover:bg-on-primary-container disabled:opacity-60"
+              >
+                @if (isCompleting()) {
+                  SAVING TO SUPABASE...
+                } @else {
+                  CLAIM & CONTINUE
+                }
+              </button>
+
+              <div class="flex gap-2">
+                <button
+                  type="button"
+                  (click)="showFinishModal.set(false)"
+                  class="spring-interact min-h-12 flex-1 rounded-sm border border-outline-variant bg-surface-container-low px-4 font-label text-[12px] font-bold text-on-surface uppercase hover:border-primary"
+                >
+                  BACK TO STAGE
+                </button>
+
+                @if (completedSetsCount() === 0) {
+                  <button
+                    type="button"
+                    (click)="discardEmptyWorkout()"
+                    class="spring-interact min-h-12 rounded-sm border border-error/50 bg-on-error/60 px-4 font-label text-[12px] font-bold text-error uppercase"
+                  >
+                    ABORT
+                  </button>
+                }
+              </div>
+            </div>
+          </article>
         </div>
       }
     </div>
@@ -435,12 +427,57 @@ export class ActiveWorkoutComponent implements OnInit {
     return Math.round(volume);
   });
 
-  protected readonly progressPercent = computed(() => {
-    const target = this.totalTargetSets();
-    if (target <= 0) {
-      return 0;
+  protected readonly sessionXp = computed(() =>
+    computeSessionXp(this.completedSetsCount(), this.totalVolumeKg())
+  );
+
+  protected readonly strBoost = computed(() =>
+    Math.max(1, Math.round(this.totalVolumeKg() / 1500))
+  );
+
+  protected readonly endBoost = computed(() =>
+    Math.max(1, Math.round(this.completedSetsCount() / 5))
+  );
+
+  protected readonly personalRecords = computed<SessionPersonalRecord[]>(() => {
+    const w = this.workout();
+    if (!w) {
+      return [];
     }
-    return Math.min(100, Math.round((this.completedSetsCount() / target) * 100));
+    const records: SessionPersonalRecord[] = [];
+    const setsMap = this.setsByExercise();
+    const historyMap = this.historyByExercise();
+
+    for (const ex of w.exercises) {
+      const rows = (setsMap.get(ex.id) ?? []).filter(
+        (r) => r.completed && !r.isWarmup && (r.weightKg ?? 0) > 0
+      );
+      if (rows.length === 0) {
+        continue;
+      }
+
+      const prevMax = (historyMap.get(ex.id)?.lastSets ?? [])
+        .filter((s) => !s.is_warmup)
+        .reduce((max, s) => (s.weight_kg > max ? s.weight_kg : max), 0);
+
+      let bestRow: ActiveSetRow | null = null;
+      for (const row of rows) {
+        if (!bestRow || (row.weightKg ?? 0) > (bestRow.weightKg ?? 0)) {
+          bestRow = row;
+        }
+      }
+
+      if (bestRow && (bestRow.weightKg ?? 0) > prevMax) {
+        records.push({
+          exerciseId: ex.id,
+          exerciseName: ex.name,
+          weightKg: bestRow.weightKg ?? 0,
+          reps: bestRow.reps ?? 0,
+        });
+      }
+    }
+
+    return records;
   });
 
   ngOnInit(): void {
@@ -565,7 +602,6 @@ export class ActiveWorkoutComponent implements OnInit {
     const resolvedWeight = target.weightKg ?? target.previousWeightKg ?? 0;
     const resolvedReps = target.reps ?? target.previousReps ?? 0;
 
-    // Optimistic UI update
     this.updateRow(exercise.id, localId, (row) => ({
       ...row,
       weightKg: resolvedWeight,
