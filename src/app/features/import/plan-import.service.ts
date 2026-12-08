@@ -1,4 +1,5 @@
 import { inject, Injectable } from '@angular/core';
+import * as XLSX from 'xlsx';
 import { SplitType, Workout } from '../../core/models';
 import { SupabaseService } from '../../core/services/supabase.service';
 
@@ -13,6 +14,7 @@ export interface ImportedExerciseDraft {
 }
 
 export interface ImportedWorkoutDraft {
+  localId?: string;
   name: string;
   description: string;
   split_type: SplitType;
@@ -22,12 +24,28 @@ export interface ImportedWorkoutDraft {
 export interface ParseFileResult {
   sourceType: 'spreadsheet' | 'pdf' | 'image' | 'text';
   draft: ImportedWorkoutDraft;
+  drafts: ImportedWorkoutDraft[];
   previewImageUrl: string | null;
   infoMessage: string;
+  usedAi?: boolean;
 }
 
 export interface SaveImportedWorkoutOptions {
   replaceCurrentPlan?: boolean;
+}
+
+interface AiParsedWorkoutExercise {
+  name?: string;
+  sets?: number;
+  reps?: string;
+  restSeconds?: number;
+  notes?: string;
+}
+
+interface AiParsedWorkout {
+  title?: string;
+  category?: string;
+  exercises?: AiParsedWorkoutExercise[];
 }
 
 @Injectable({
@@ -54,79 +72,242 @@ export class PlanImportService {
     if (file.type.startsWith('image/')) {
       const previewImageUrl = URL.createObjectURL(file);
       const baseTitle = this.cleanFileTitle(file.name) || 'Scheda da Foto';
+      const draft: ImportedWorkoutDraft = {
+        localId: this.createDraftId(0),
+        name: baseTitle,
+        description: `Importata da immagine (${file.name})`,
+        split_type: this.inferSplitType(baseTitle),
+        exercises: [this.createEmptyExercise(1)],
+      };
       return {
         sourceType: 'image',
         previewImageUrl,
-        draft: {
-          name: baseTitle,
-          description: `Importata da immagine (${file.name})`,
-          split_type: this.inferSplitType(baseTitle),
-          exercises: [this.createEmptyExercise(1)],
-        },
+        draft,
+        drafts: [draft],
+        usedAi: false,
         infoMessage:
-          'Foto caricata come riferimento visivo: compila o verifica gli esercizi sotto (OCR AI Vision automatico previsto in Milestone 3).',
+          'Foto caricata come riferimento visivo: compila o verifica gli esercizi sotto.',
       };
     }
 
     if (lowerName.endsWith('.pdf') || file.type === 'application/pdf') {
       const buffer = await file.arrayBuffer();
       const extractedText = this.extractPdfText(buffer);
-      const draft = this.parseTextOrCsv(extractedText, file.name);
-      const hasParsed = draft.exercises.length > 0;
+      if (!extractedText.trim()) {
+        const emptyDraft: ImportedWorkoutDraft = {
+          localId: this.createDraftId(0),
+          name: this.cleanFileTitle(file.name) || 'Scheda PDF',
+          description: `Importata da ${file.name}`,
+          split_type: this.inferSplitType(file.name),
+          exercises: [this.createEmptyExercise(1)],
+        };
+        return {
+          sourceType: 'pdf',
+          previewImageUrl: null,
+          draft: emptyDraft,
+          drafts: [emptyDraft],
+          usedAi: false,
+          infoMessage:
+            'PDF compresso o scansionato: nessun testo tabellare leggibile automaticamente. Incolla il testo o aggiungi le righe manualmente.',
+        };
+      }
 
+      const parsed = await this.parseMultiWorkoutWithAi(extractedText, file.name);
       return {
         sourceType: 'pdf',
         previewImageUrl: null,
-        draft: hasParsed
-          ? draft
-          : {
-              ...draft,
-              exercises: [this.createEmptyExercise(1)],
-            },
-        infoMessage: hasParsed
-          ? `Estratti ${draft.exercises.length} esercizi dal PDF. Verifica e salva su Supabase.`
-          : 'PDF compresso o scansionato: nessun testo tabellare leggibile automaticamente. Incolla il testo o aggiungi le righe manualmente.',
+        draft: parsed.drafts[0],
+        drafts: parsed.drafts,
+        usedAi: parsed.usedAi,
+        infoMessage: parsed.infoMessage,
       };
     }
 
     if (lowerName.endsWith('.xlsx') || lowerName.endsWith('.xls')) {
       const buffer = await file.arrayBuffer();
       const extractedText = this.extractSpreadsheetText(buffer);
-      const draft = this.parseTextOrCsv(extractedText, file.name);
-      const hasParsed = draft.exercises.length > 0;
+      if (!extractedText.trim()) {
+        const emptyDraft: ImportedWorkoutDraft = {
+          localId: this.createDraftId(0),
+          name: this.cleanFileTitle(file.name) || 'Scheda Excel',
+          description: `Importata da ${file.name}`,
+          split_type: this.inferSplitType(file.name),
+          exercises: [this.createEmptyExercise(1)],
+        };
+        return {
+          sourceType: 'spreadsheet',
+          previewImageUrl: null,
+          draft: emptyDraft,
+          drafts: [emptyDraft],
+          usedAi: false,
+          infoMessage:
+            'Nessuna riga valida trovata nel file Excel. Incolla le righe manualmente.',
+        };
+      }
 
+      const parsed = await this.parseMultiWorkoutWithAi(extractedText, file.name);
       return {
         sourceType: 'spreadsheet',
         previewImageUrl: null,
-        draft: hasParsed
-          ? draft
-          : {
-              ...draft,
-              exercises: [this.createEmptyExercise(1)],
-            },
-        infoMessage: hasParsed
-          ? `Estratti ${draft.exercises.length} esercizi dal foglio di calcolo. Controlla prima del salvataggio.`
-          : 'Foglio Excel binario/compresso: esporta in CSV o incolla le righe direttamente nel riquadro testo.',
+        draft: parsed.drafts[0],
+        drafts: parsed.drafts,
+        usedAi: parsed.usedAi,
+        infoMessage: parsed.infoMessage,
       };
     }
 
     const rawText = await file.text();
-    const draft = this.parseTextOrCsv(rawText, file.name);
-    const hasParsed = draft.exercises.length > 0;
+    const parsed = await this.parseMultiWorkoutWithAi(rawText, file.name);
+    const totalExercises = parsed.drafts.reduce(
+      (sum, d) => sum + d.exercises.filter((ex) => ex.name.trim()).length,
+      0
+    );
 
     return {
-      sourceType: 'spreadsheet',
+      sourceType: lowerName.endsWith('.txt') ? 'text' : 'spreadsheet',
       previewImageUrl: null,
-      draft: hasParsed
-        ? draft
-        : {
-            ...draft,
-            exercises: [this.createEmptyExercise(1)],
-          },
-      infoMessage: hasParsed
-        ? `Rilevati ${draft.exercises.length} esercizi dal file. Verifica e salva su Supabase.`
-        : 'Nessun esercizio riconosciuto automaticamente. Modifica o aggiungi gli esercizi sotto.',
+      draft: parsed.drafts[0],
+      drafts: parsed.drafts,
+      usedAi: parsed.usedAi,
+      infoMessage:
+        totalExercises > 0
+          ? parsed.infoMessage
+          : 'Nessun esercizio riconosciuto automaticamente. Modifica o aggiungi gli esercizi sotto.',
     };
+  }
+
+  async parseMultiWorkoutWithAi(
+    rawText: string,
+    fileName?: string
+  ): Promise<{ drafts: ImportedWorkoutDraft[]; usedAi: boolean; infoMessage: string }> {
+    const trimmed = rawText.trim();
+    if (!trimmed) {
+      const fallback = this.ensureNonEmptyDrafts([
+        this.parseTextOrCsv('', fileName),
+      ]);
+      return {
+        drafts: fallback,
+        usedAi: false,
+        infoMessage: 'Nessun testo da analizzare.',
+      };
+    }
+
+    const invoke = this.supabase?.functions?.invoke?.bind(this.supabase.functions);
+    if (typeof invoke === 'function') {
+      try {
+        const { data, error } = await invoke('ai-coach', {
+          body: {
+            action: 'parse_workout',
+            rawText: trimmed.slice(0, 22000),
+            fileName,
+            lang: 'it',
+          },
+        });
+
+        const workouts = (data as { workouts?: AiParsedWorkout[] } | null)
+          ?.workouts;
+        if (!error && Array.isArray(workouts) && workouts.length > 0) {
+          const aiDrafts = this.mapAiWorkoutsToDrafts(workouts, fileName);
+          if (aiDrafts.length > 0) {
+            const totalEx = aiDrafts.reduce(
+              (acc, d) => acc + d.exercises.length,
+              0
+            );
+            return {
+              drafts: aiDrafts,
+              usedAi: true,
+              infoMessage: `AI Tactical Parser: rilevate ${aiDrafts.length} schede (${totalEx} esercizi totali). Controlla e salva su Supabase.`,
+            };
+          }
+        }
+      } catch {
+        // Fallback to local parser when offline or Edge Function fails
+      }
+    }
+
+    const localDrafts = this.ensureNonEmptyDrafts(
+      this.parseMultiWorkoutTextLocal(trimmed, fileName)
+    );
+    const totalEx = localDrafts.reduce(
+      (acc, d) => acc + d.exercises.filter((ex) => ex.name.trim()).length,
+      0
+    );
+    return {
+      drafts: localDrafts,
+      usedAi: false,
+      infoMessage:
+        totalEx > 0
+          ? `Parser locale: rilevate ${localDrafts.length} schede (${totalEx} esercizi). Verifica prima del salvataggio.`
+          : 'Nessun esercizio riconosciuto automaticamente. Modifica o aggiungi gli esercizi sotto.',
+    };
+  }
+
+  parseMultiWorkoutTextLocal(
+    rawText: string,
+    fileName?: string
+  ): ImportedWorkoutDraft[] {
+    const lines = rawText
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter((l) => l.length > 0);
+
+    if (lines.length === 0) {
+      return [this.parseTextOrCsv('', fileName)];
+    }
+
+    const sections: Array<{ title: string | null; lines: string[] }> = [];
+    let currentSection: { title: string | null; lines: string[] } = {
+      title: null,
+      lines: [],
+    };
+
+    for (const line of lines) {
+      const sectionTitle = this.extractSplitSectionTitle(line);
+      if (sectionTitle) {
+        if (currentSection.lines.length > 0 || currentSection.title) {
+          sections.push(currentSection);
+        }
+        currentSection = { title: sectionTitle, lines: [] };
+        continue;
+      }
+      currentSection.lines.push(line);
+    }
+
+    if (currentSection.lines.length > 0 || currentSection.title) {
+      sections.push(currentSection);
+    }
+
+    const parsedSections: ImportedWorkoutDraft[] = [];
+    for (let i = 0; i < sections.length; i += 1) {
+      const sec = sections[i];
+      if (sec.lines.length === 0) {
+        continue;
+      }
+      const draft = this.parseTextOrCsv(
+        sec.lines.join('\n'),
+        sec.title ?? fileName
+      );
+      if (draft.exercises.length > 0) {
+        parsedSections.push({
+          ...draft,
+          localId: this.createDraftId(i),
+          name: sec.title ? sec.title : draft.name,
+          description: fileName
+            ? `Importata da ${fileName}`
+            : draft.description,
+          split_type: this.inferSplitType(
+            `${sec.title ?? ''} ${draft.name} ${sec.lines.slice(0, 3).join(' ')}`
+          ),
+        });
+      }
+    }
+
+    if (parsedSections.length > 0) {
+      return parsedSections;
+    }
+
+    const fallback = this.parseTextOrCsv(rawText, fileName);
+    return [{ ...fallback, localId: this.createDraftId(0) }];
   }
 
   parseTextOrCsv(rawText: string, fileName?: string): ImportedWorkoutDraft {
@@ -274,6 +455,42 @@ export class PlanImportService {
     return workout;
   }
 
+  async saveImportedWorkouts(
+    drafts: ImportedWorkoutDraft[],
+    options: SaveImportedWorkoutOptions = {}
+  ): Promise<Workout[]> {
+    const validDrafts = drafts.filter(
+      (d) =>
+        d.name.trim().length > 0 &&
+        d.exercises.some((ex) => ex.name.trim().length > 0)
+    );
+
+    if (validDrafts.length === 0) {
+      throw new Error('Seleziona almeno una scheda con un esercizio valido.');
+    }
+
+    if (options.replaceCurrentPlan === true) {
+      const { error: archiveError } = await this.supabase
+        .from('workouts')
+        .update({ is_active: false })
+        .eq('is_active', true);
+
+      if (archiveError) {
+        throw archiveError;
+      }
+    }
+
+    const created: Workout[] = [];
+    for (const draft of validDrafts) {
+      const saved = await this.saveImportedWorkout(draft, {
+        replaceCurrentPlan: false,
+      });
+      created.push(saved);
+    }
+
+    return created;
+  }
+
   inferMuscleGroup(exerciseName: string): string {
     const s = exerciseName.toLowerCase();
     if (/(panca|chest|croci|pectoral|spinte manubri|dips? petto)/.test(s)) {
@@ -319,9 +536,16 @@ export class PlanImportService {
 
   private detectCsvDelimiter(lines: string[]): string | null {
     const sample = lines.slice(0, 5);
-    for (const sep of [';', '\t', ',']) {
+    for (const sep of ['\t', ';', ',']) {
       const counts = sample.map((l) => l.split(sep).length);
-      if (counts.some((c) => c >= 3) && counts.filter((c) => c >= 2).length >= 2) {
+      if (sep === '\t') {
+        if (counts.filter((c) => c >= 2).length >= 2) {
+          return sep;
+        }
+      } else if (
+        counts.some((c) => c >= 3) &&
+        counts.filter((c) => c >= 2).length >= 2
+      ) {
         return sep;
       }
     }
@@ -389,7 +613,10 @@ export class PlanImportService {
       const parsedReps = setsRepsCombo
         ? setsRepsCombo[2].replace(/\s+/g, '')
         : rawReps.replace(/\s+/g, '') || '8-12';
-      const parsedRest = this.parseRestSeconds(rawRest) ?? 90;
+      const parsedRest =
+        this.parseRestSeconds(rawRest) ??
+        this.parseRestSeconds(`${rawSets} ${rawReps}`) ??
+        90;
 
       result.push({
         localId: `csv_${Date.now()}_${i}`,
@@ -513,17 +740,145 @@ export class PlanImportService {
   }
 
   private extractSpreadsheetText(buffer: ArrayBuffer): string {
-    const raw = new TextDecoder('utf-8', { fatal: false }).decode(buffer);
-    const cells: string[] = [];
-    const xmlTextRegex = /<t[^>]*>([^<]{1,140})<\/t>/g;
-    let match = xmlTextRegex.exec(raw);
-    while (match !== null) {
-      const val = match[1].trim();
-      if (val) {
-        cells.push(val);
+    const workbook = XLSX.read(buffer, { type: 'array' });
+    const sections: string[] = [];
+
+    for (const sheetName of workbook.SheetNames) {
+      const sheet = workbook.Sheets[sheetName];
+      if (!sheet) {
+        continue;
       }
-      match = xmlTextRegex.exec(raw);
+      const rows = XLSX.utils.sheet_to_json<unknown[]>(sheet, {
+        header: 1,
+        raw: false,
+        defval: '',
+      });
+      const textRows = rows
+        .map((row) =>
+          row
+            .map((cell) => String(cell ?? '').replace(/\s+/g, ' ').trim())
+        )
+        .filter((cells) => cells.some((c) => c.length > 0))
+        .map((cells) => {
+          while (cells.length > 0 && cells[cells.length - 1] === '') {
+            cells.pop();
+          }
+          return cells.join('\t');
+        });
+
+      if (textRows.length > 0) {
+        sections.push(`=== SHEET: ${sheetName} ===`);
+        sections.push(...textRows);
+      }
     }
-    return cells.join('\n');
+
+    return sections.join('\n');
+  }
+
+  private createDraftId(index: number): string {
+    return `wrk_${Date.now()}_${index}_${Math.random().toString(36).slice(2, 6)}`;
+  }
+
+  private ensureNonEmptyDrafts(
+    drafts: ImportedWorkoutDraft[]
+  ): ImportedWorkoutDraft[] {
+    return drafts.map((d, idx) => ({
+      ...d,
+      localId: d.localId ?? this.createDraftId(idx),
+      exercises:
+        d.exercises.length > 0 ? d.exercises : [this.createEmptyExercise(1)],
+    }));
+  }
+
+  private mapAiWorkoutsToDrafts(
+    workouts: AiParsedWorkout[],
+    fileName?: string
+  ): ImportedWorkoutDraft[] {
+    const drafts: ImportedWorkoutDraft[] = [];
+
+    for (let i = 0; i < workouts.length; i += 1) {
+      const item = workouts[i];
+      const rawExercises = Array.isArray(item.exercises) ? item.exercises : [];
+      const exercises: ImportedExerciseDraft[] = rawExercises
+        .filter((ex) => typeof ex.name === 'string' && ex.name.trim().length > 0)
+        .map((ex, exIdx) => {
+          const name = (ex.name ?? '').trim();
+          const sets =
+            typeof ex.sets === 'number' && Number.isFinite(ex.sets) && ex.sets > 0
+              ? Math.min(20, Math.round(ex.sets))
+              : 3;
+          const reps =
+            typeof ex.reps === 'string' && ex.reps.trim()
+              ? ex.reps.trim()
+              : '8-12';
+          const rest =
+            typeof ex.restSeconds === 'number' &&
+            Number.isFinite(ex.restSeconds) &&
+            ex.restSeconds >= 15
+              ? Math.min(600, Math.round(ex.restSeconds))
+              : 90;
+
+          return {
+            localId: `ai_${Date.now()}_${i}_${exIdx}`,
+            name,
+            muscle_group: this.inferMuscleGroup(name),
+            target_sets: sets,
+            target_reps: reps,
+            rest_seconds: rest,
+            notes: typeof ex.notes === 'string' ? ex.notes.trim() : '',
+          };
+        });
+
+      if (exercises.length === 0) {
+        continue;
+      }
+
+      const title =
+        typeof item.title === 'string' && item.title.trim()
+          ? item.title.trim()
+          : `Scheda ${drafts.length + 1}`;
+      const categoryHint = typeof item.category === 'string' ? item.category : '';
+
+      drafts.push({
+        localId: this.createDraftId(i),
+        name: title,
+        description: fileName
+          ? `Importata da ${fileName}`
+          : 'Importata con AI Tactical Parser',
+        split_type: this.inferSplitType(`${categoryHint} ${title}`),
+        exercises,
+      });
+    }
+
+    return drafts;
+  }
+
+  private extractSplitSectionTitle(line: string): string | null {
+    const sheetMatch = /^===\s*SHEET:\s*(.+?)\s*===$/i.exec(line);
+    if (sheetMatch) {
+      return sheetMatch[1].trim();
+    }
+
+    const mdMatch = /^#{1,3}\s+(.+)$/.exec(line);
+    if (mdMatch && !this.looksLikeExerciseLine(mdMatch[1])) {
+      return mdMatch[1].trim();
+    }
+
+    if (
+      line.length > 64 ||
+      /[\t;,]/.test(line) ||
+      this.looksLikeExerciseLine(line)
+    ) {
+      return null;
+    }
+
+    const splitPattern =
+      /^(?:(?:giorno|day|scheda|allenamento|split|sessione)\s+[a-z0-9]+(?:\s*[-–:|].*)?|(?:upper|lower|full\s*body|full|push|pull|legs|petto\s*(?:e|\+|\/)\s*braccia|schiena\s*(?:e|\+|\/)\s*spalle|gambe)(?:\s+[a-z0-9]+|\s*\([^)]+\)|\s*[-–:].*)?)$/i;
+
+    if (splitPattern.test(line)) {
+      return line.replace(/[:\-–]+$/, '').trim();
+    }
+
+    return null;
   }
 }

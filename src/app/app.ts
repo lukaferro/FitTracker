@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, inject, OnInit } from '@angular/cor
 import { RouterOutlet } from '@angular/router';
 import { Capacitor } from '@capacitor/core';
 import { StatusBar, Style } from '@capacitor/status-bar';
+import { AppUpdateService } from './core/services/app-update.service';
 import { AmbientGlitchService } from './features/shared/ambient-glitch.service';
 
 @Component({
@@ -12,9 +13,11 @@ import { AmbientGlitchService } from './features/shared/ambient-glitch.service';
 })
 export class App implements OnInit {
   protected readonly ambientGlitch = inject(AmbientGlitchService);
+  protected readonly appUpdate = inject(AppUpdateService);
 
   ngOnInit(): void {
     void this.configureNativeStatusBar();
+    void this.appUpdate.checkForUpdates(true);
   }
 
   private async configureNativeStatusBar(): Promise<void> {

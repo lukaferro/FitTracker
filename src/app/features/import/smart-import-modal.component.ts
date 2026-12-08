@@ -1,6 +1,7 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  computed,
   DestroyRef,
   inject,
   output,
@@ -14,6 +15,11 @@ import {
   ImportedWorkoutDraft,
   PlanImportService,
 } from './plan-import.service';
+
+interface SelectableWorkoutDraft extends ImportedWorkoutDraft {
+  localId: string;
+  selected: boolean;
+}
 
 @Component({
   selector: 'app-smart-import-modal',
@@ -68,7 +74,8 @@ import {
               <span>PDF / Excel / CSV</span>
               <input
                 type="file"
-                accept=".pdf,.csv,.tsv,.txt,.xlsx,.xls"
+                accept=".pdf,.xlsx,.xls,.csv,.tsv,.txt"
+                [disabled]="isAnalyzing()"
                 (change)="onFileSelected($event)"
                 class="hidden"
               />
@@ -85,13 +92,14 @@ import {
                 type="file"
                 accept="image/*"
                 capture="environment"
+                [disabled]="isAnalyzing()"
                 (change)="onFileSelected($event)"
                 class="hidden"
               />
             </label>
           </div>
 
-          <!-- Quick Paste Parser -->
+          <!-- Quick Paste Parser (Google Sheets / Excel / Multi-day text) -->
           <div class="mt-3">
             <button
               type="button"
@@ -104,22 +112,33 @@ import {
             @if (showPasteArea()) {
               <div class="mt-2 rounded-sm border border-outline-variant bg-surface-container-low p-3">
                 <textarea
-                  rows="3"
+                  rows="4"
                   [value]="pasteText()"
                   (input)="onPasteInput($event)"
-                  placeholder="Es:&#10;Panca Inclinata Multipower 4x8-10 120s&#10;Lat Machine Avanti 4x8-12 90s"
+                  placeholder="Incolla da Google Fogli, Excel o testo (anche multi-giorno):&#10;Upper A&#10;Panca Piana 4x8-10 120s&#10;Lower B&#10;Squat 4x6-8 150s"
                   class="w-full rounded-sm border border-outline-variant bg-surface-container p-2.5 font-body text-[12px] text-on-surface placeholder-outline outline-none focus:border-primary"
                 ></textarea>
                 <button
                   type="button"
+                  [disabled]="isAnalyzing()"
                   (click)="parsePastedText()"
-                  class="spring-interact mt-2 min-h-12 w-full rounded-sm border border-primary/50 bg-primary-container font-label text-[12px] font-bold tracking-wider text-on-primary-container uppercase"
+                  class="spring-interact mt-2 min-h-12 w-full rounded-sm border border-primary/50 bg-primary-container font-label text-[12px] font-bold tracking-wider text-on-primary-container uppercase disabled:opacity-60"
                 >
-                  {{ i18n.t('import.analyzeText') }}
+                  {{ isAnalyzing() ? 'ANALISI AI IN CORSO...' : i18n.t('import.analyzeText') }}
                 </button>
               </div>
             }
           </div>
+
+          <!-- Analyzing Spinner / Status -->
+          @if (isAnalyzing()) {
+            <div
+              class="mt-3 flex items-center gap-2.5 rounded-sm border border-primary/50 bg-primary-container/40 px-3 py-2.5 font-mono text-[11px] font-semibold tracking-wider text-primary uppercase"
+            >
+              <span class="h-2.5 w-2.5 animate-ping rounded-full bg-primary"></span>
+              <span>AI TACTICAL PARSER // ANALISI SPLIT...</span>
+            </div>
+          }
 
           <!-- Info Message -->
           @if (infoMessage(); as info) {
@@ -143,11 +162,78 @@ import {
             </div>
           }
 
-          <!-- Workout Metadata Form -->
+          <!-- Multi-Workout Detected Preview Selector -->
+          @if (drafts().length > 1) {
+            <div class="mt-4 rounded-sm border border-secondary/40 bg-surface-container-low/90 p-3">
+              <div class="mb-2 flex items-center justify-between">
+                <span class="font-mono text-[11px] font-semibold tracking-wider text-secondary uppercase">
+                  SCHEDE RILEVATE ({{ selectedCount() }}/{{ drafts().length }})
+                </span>
+                <span class="font-mono text-[10px] text-on-surface-variant uppercase">
+                  TOCCA PER MODIFICARE
+                </span>
+              </div>
+
+              <div class="flex flex-col gap-1.5">
+                @for (item of drafts(); track item.localId; let idx = $index) {
+                  @let isEditing = idx === activeDraftIndex();
+                  <div
+                    class="flex items-center gap-2 rounded-sm border px-2.5 py-2 transition-colors"
+                    [class]="
+                      isEditing
+                        ? 'border-primary bg-primary-container/50'
+                        : 'border-outline-variant/80 bg-surface-container'
+                    "
+                  >
+                    <button
+                      type="button"
+                      (click)="toggleDraftSelected(item.localId)"
+                      [attr.aria-label]="'Seleziona ' + item.name"
+                      class="spring-interact flex min-h-9 min-w-9 items-center justify-center rounded-sm border"
+                      [class]="
+                        item.selected
+                          ? 'border-primary bg-primary text-on-primary'
+                          : 'border-outline-variant bg-surface-container-low text-on-surface-variant'
+                      "
+                    >
+                      <span class="material-symbols-outlined text-[18px]" aria-hidden="true">
+                        {{ item.selected ? 'check' : 'add' }}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      (click)="selectActiveDraft(idx)"
+                      class="flex flex-1 items-center justify-between gap-2 text-left"
+                    >
+                      <div class="min-w-0">
+                        <div class="truncate font-headline text-[13px] font-bold text-on-surface">
+                          {{ item.name || ('Scheda ' + (idx + 1)) }}
+                        </div>
+                        <div class="font-mono text-[10px] text-on-surface-variant uppercase tabular-nums">
+                          {{ item.split_type }} · {{ item.exercises.length }} EX
+                        </div>
+                      </div>
+                      @if (isEditing) {
+                        <span class="rounded-sm bg-primary/20 px-1.5 py-0.5 font-mono text-[10px] font-bold text-primary uppercase">
+                          EDIT
+                        </span>
+                      }
+                    </button>
+                  </div>
+                }
+              </div>
+            </div>
+          }
+
+          <!-- Active Workout Metadata Form -->
           <div class="mt-4 space-y-3">
             <div>
               <label class="block font-mono text-[11px] font-semibold tracking-wider text-on-surface-variant uppercase">
                 {{ i18n.t('import.planName') }}
+                @if (drafts().length > 1) {
+                  <span class="text-primary"> (#{{ activeDraftIndex() + 1 }})</span>
+                }
               </label>
               <input
                 type="text"
@@ -238,7 +324,7 @@ import {
             </div>
           </div>
 
-          <!-- Parsed / Editable Exercises -->
+          <!-- Parsed / Editable Exercises for Active Draft -->
           <div class="mt-5">
             <div class="mb-2 flex items-center justify-between">
               <span class="font-mono text-[11px] font-semibold tracking-wider text-on-surface-variant uppercase">
@@ -334,12 +420,14 @@ import {
 
           <button
             type="button"
-            [disabled]="isSaving()"
+            [disabled]="isSaving() || isAnalyzing() || selectedCount() === 0"
             (click)="saveWorkout()"
             class="spring-interact min-h-12 flex-1 rounded-sm bg-primary px-4 font-label text-[12px] font-bold tracking-wider text-on-primary uppercase shadow-[0_0_20px_rgba(6,182,212,0.35)] disabled:opacity-60"
           >
             @if (isSaving()) {
               {{ i18n.t('import.saving') }}
+            } @else if (selectedCount() > 1) {
+              SALVA {{ selectedCount() }} CARTUCCE
             } @else {
               {{ i18n.t('import.saveCartridge') }}
             }
@@ -363,15 +451,32 @@ export class SmartImportModalComponent {
   protected readonly infoMessage = signal<string | null>(null);
   protected readonly errorMessage = signal<string | null>(null);
   protected readonly previewImageUrl = signal<string | null>(null);
+  protected readonly isAnalyzing = signal(false);
   protected readonly isSaving = signal(false);
   protected readonly replaceCurrentPlan = signal(true);
 
-  protected readonly draft = signal<ImportedWorkoutDraft>({
-    name: 'Nuova Scheda',
-    description: '',
-    split_type: 'UPPER',
-    exercises: [this.importService.createEmptyExercise(1)],
+  protected readonly drafts = signal<SelectableWorkoutDraft[]>([
+    {
+      localId: 'init_draft_0',
+      selected: true,
+      name: 'Nuova Scheda',
+      description: '',
+      split_type: 'UPPER',
+      exercises: [this.importService.createEmptyExercise(1)],
+    },
+  ]);
+
+  protected readonly activeDraftIndex = signal(0);
+
+  protected readonly draft = computed<SelectableWorkoutDraft>(() => {
+    const list = this.drafts();
+    const idx = Math.min(Math.max(0, this.activeDraftIndex()), list.length - 1);
+    return list[idx];
   });
+
+  protected readonly selectedCount = computed(
+    () => this.drafts().filter((d) => d.selected).length
+  );
 
   constructor() {
     this.destroyRef.onDestroy(() => this.revokePreviewUrl());
@@ -391,18 +496,20 @@ export class SmartImportModalComponent {
     }
 
     this.errorMessage.set(null);
+    this.isAnalyzing.set(true);
     this.revokePreviewUrl();
 
     try {
       const result = await this.importService.parseUploadedFile(file);
       this.previewImageUrl.set(result.previewImageUrl);
-      this.draft.set(result.draft);
+      this.applyParsedDrafts(result.drafts);
       this.infoMessage.set(result.infoMessage);
     } catch (err) {
       this.errorMessage.set(
         err instanceof Error ? err.message : 'Errore nella lettura del file.'
       );
     } finally {
+      this.isAnalyzing.set(false);
       input.value = '';
     }
   }
@@ -411,45 +518,57 @@ export class SmartImportModalComponent {
     this.pasteText.set((event.target as HTMLTextAreaElement).value);
   }
 
-  protected parsePastedText(): void {
+  protected async parsePastedText(): Promise<void> {
     const raw = this.pasteText().trim();
-    if (!raw) {
+    if (!raw || this.isAnalyzing()) {
       return;
     }
 
     this.errorMessage.set(null);
-    const parsed = this.importService.parseTextOrCsv(raw);
-    this.draft.set({
-      ...parsed,
-      exercises:
-        parsed.exercises.length > 0
-          ? parsed.exercises
-          : [this.importService.createEmptyExercise(1)],
-    });
-    this.infoMessage.set(
-      parsed.exercises.length > 0
-        ? `Estratti ${parsed.exercises.length} esercizi dal testo incollato.`
-        : 'Nessuna riga riconosciuta: verifica il formato (es. "Panca Piana 4x8-10 120s").'
+    this.isAnalyzing.set(true);
+
+    try {
+      const parsed = await this.importService.parseMultiWorkoutWithAi(raw);
+      this.applyParsedDrafts(parsed.drafts);
+      this.infoMessage.set(parsed.infoMessage);
+      this.showPasteArea.set(false);
+    } catch (err) {
+      this.errorMessage.set(
+        err instanceof Error ? err.message : 'Errore durante analisi del testo.'
+      );
+    } finally {
+      this.isAnalyzing.set(false);
+    }
+  }
+
+  protected selectActiveDraft(index: number): void {
+    this.activeDraftIndex.set(index);
+  }
+
+  protected toggleDraftSelected(localId: string): void {
+    this.drafts.update((list) =>
+      list.map((d) =>
+        d.localId === localId ? { ...d, selected: !d.selected } : d
+      )
     );
-    this.showPasteArea.set(false);
   }
 
   protected updateDraftName(event: Event): void {
     const name = (event.target as HTMLInputElement).value;
-    this.draft.update((d) => ({ ...d, name }));
+    this.updateActiveDraft((d) => ({ ...d, name }));
   }
 
   protected updateDraftDescription(event: Event): void {
     const description = (event.target as HTMLInputElement).value;
-    this.draft.update((d) => ({ ...d, description }));
+    this.updateActiveDraft((d) => ({ ...d, description }));
   }
 
   protected setSplitType(split: SplitType): void {
-    this.draft.update((d) => ({ ...d, split_type: split }));
+    this.updateActiveDraft((d) => ({ ...d, split_type: split }));
   }
 
   protected addExerciseRow(): void {
-    this.draft.update((d) => ({
+    this.updateActiveDraft((d) => ({
       ...d,
       exercises: [
         ...d.exercises,
@@ -459,7 +578,7 @@ export class SmartImportModalComponent {
   }
 
   protected removeExerciseRow(localId: string): void {
-    this.draft.update((d) => ({
+    this.updateActiveDraft((d) => ({
       ...d,
       exercises: d.exercises.filter((ex) => ex.localId !== localId),
     }));
@@ -471,7 +590,7 @@ export class SmartImportModalComponent {
     event: Event
   ): void {
     const value = (event.target as HTMLInputElement).value;
-    this.draft.update((d) => ({
+    this.updateActiveDraft((d) => ({
       ...d,
       exercises: d.exercises.map((ex) => {
         if (ex.localId !== localId) {
@@ -493,7 +612,7 @@ export class SmartImportModalComponent {
   ): void {
     const parsed = Number.parseInt((event.target as HTMLInputElement).value, 10);
     const value = Number.isFinite(parsed) && parsed > 0 ? parsed : 1;
-    this.draft.update((d) => ({
+    this.updateActiveDraft((d) => ({
       ...d,
       exercises: d.exercises.map((ex) =>
         ex.localId === localId ? { ...ex, [field]: value } : ex
@@ -502,7 +621,13 @@ export class SmartImportModalComponent {
   }
 
   protected async saveWorkout(): Promise<void> {
-    if (this.isSaving()) {
+    if (this.isSaving() || this.isAnalyzing()) {
+      return;
+    }
+
+    const selectedDrafts = this.drafts().filter((d) => d.selected);
+    if (selectedDrafts.length === 0) {
+      this.errorMessage.set('Seleziona almeno una scheda da salvare.');
       return;
     }
 
@@ -510,11 +635,14 @@ export class SmartImportModalComponent {
     this.errorMessage.set(null);
 
     try {
-      const created = await this.importService.saveImportedWorkout(this.draft(), {
-        replaceCurrentPlan: this.replaceCurrentPlan(),
-      });
+      const created = await this.importService.saveImportedWorkouts(
+        selectedDrafts,
+        {
+          replaceCurrentPlan: this.replaceCurrentPlan(),
+        }
+      );
       this.revokePreviewUrl();
-      this.imported.emit(created);
+      this.imported.emit(created[0]);
     } catch (err) {
       this.errorMessage.set(
         err instanceof Error
@@ -524,6 +652,43 @@ export class SmartImportModalComponent {
     } finally {
       this.isSaving.set(false);
     }
+  }
+
+  private applyParsedDrafts(rawDrafts: ImportedWorkoutDraft[]): void {
+    const selectable: SelectableWorkoutDraft[] = rawDrafts.map((d, idx) => ({
+      ...d,
+      localId: d.localId ?? `sel_${Date.now()}_${idx}`,
+      selected: true,
+      exercises:
+        d.exercises.length > 0
+          ? d.exercises
+          : [this.importService.createEmptyExercise(1)],
+    }));
+
+    this.drafts.set(
+      selectable.length > 0
+        ? selectable
+        : [
+            {
+              localId: `sel_${Date.now()}_0`,
+              selected: true,
+              name: 'Nuova Scheda',
+              description: '',
+              split_type: 'UPPER',
+              exercises: [this.importService.createEmptyExercise(1)],
+            },
+          ]
+    );
+    this.activeDraftIndex.set(0);
+  }
+
+  private updateActiveDraft(
+    updater: (draft: SelectableWorkoutDraft) => SelectableWorkoutDraft
+  ): void {
+    const idx = this.activeDraftIndex();
+    this.drafts.update((list) =>
+      list.map((item, i) => (i === idx ? updater(item) : item))
+    );
   }
 
   private revokePreviewUrl(): void {

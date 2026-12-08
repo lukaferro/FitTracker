@@ -8,7 +8,10 @@ const corsHeaders: Record<string, string> = {
 };
 
 interface AiCoachRequestBody {
+  action?: 'tactical_briefing' | 'parse_workout';
   lang?: 'it' | 'en';
+  rawText?: string;
+  fileName?: string;
   volumeTrend?: {
     current7dVolumeKg?: number;
     previous7dVolumeKg?: number;
@@ -37,6 +40,20 @@ interface AiCoachRequestBody {
   };
 }
 
+interface ParsedWorkoutExerciseOutput {
+  name: string;
+  sets: number;
+  reps: string;
+  restSeconds?: number;
+  notes?: string;
+}
+
+interface ParsedWorkoutOutput {
+  title: string;
+  category: string;
+  exercises: ParsedWorkoutExerciseOutput[];
+}
+
 const GEMINI_MODELS = [
   'gemini-3.5-flash-lite',
   'gemini-3.8-flash',
@@ -47,6 +64,13 @@ type GeminiCallResult =
   | { ok: true; text: string }
   | { ok: false; reason: string };
 
+function jsonResponse(payload: unknown, status = 200): Response {
+  return new Response(JSON.stringify(payload), {
+    status,
+    headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+  });
+}
+
 Deno.serve(async (req: Request): Promise<Response> => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { status: 200, headers: corsHeaders });
@@ -54,12 +78,9 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
   const apiKey = Deno.env.get('GEMINI_API_KEY')?.trim();
   if (!apiKey) {
-    return new Response(
-      JSON.stringify({ error: 'GEMINI_API_KEY is not configured on server.' }),
-      {
-        status: 500,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      }
+    return jsonResponse(
+      { error: 'GEMINI_API_KEY is not configured on server.' },
+      500
     );
   }
 
@@ -67,50 +88,87 @@ Deno.serve(async (req: Request): Promise<Response> => {
   try {
     body = (await req.json()) as AiCoachRequestBody;
   } catch {
-    return new Response(JSON.stringify({ error: 'Invalid JSON body.' }), {
-      status: 400,
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-    });
+    return jsonResponse({ error: 'Invalid JSON body.' }, 400);
   }
 
   const lang = body.lang === 'en' ? 'en' : 'it';
+
+  if (body.action === 'parse_workout') {
+    return handleParseWorkout(body, apiKey, lang);
+  }
+
   const prompt = buildTacticalPrompt(body, lang);
   const errors: string[] = [];
 
   for (const model of GEMINI_MODELS) {
-    const result = await callGeminiModel(model, apiKey, prompt);
+    const result = await callGeminiModel(model, apiKey, prompt, {
+      temperature: 0.4,
+      maxOutputTokens: 512,
+    });
     if (result.ok) {
-      return new Response(JSON.stringify({ briefing: result.text }), {
-        status: 200,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      });
+      return jsonResponse({ briefing: result.text }, 200);
     }
     errors.push(result.reason);
   }
 
-  return new Response(
-    JSON.stringify({
+  return jsonResponse(
+    {
       error: 'All Gemini models failed to generate briefing.',
       details: errors,
-    }),
-    {
-      status: 502,
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-    }
+    },
+    502
   );
 });
+
+async function handleParseWorkout(
+  body: AiCoachRequestBody,
+  apiKey: string,
+  lang: 'it' | 'en'
+): Promise<Response> {
+  const rawText = (body.rawText ?? '').trim();
+  if (!rawText) {
+    return jsonResponse({ error: 'rawText is required.' }, 400);
+  }
+
+  const prompt = buildWorkoutParserPrompt(rawText, body.fileName, lang);
+  const errors: string[] = [];
+
+  for (const model of GEMINI_MODELS) {
+    const result = await callGeminiModel(model, apiKey, prompt, {
+      temperature: 0.1,
+      maxOutputTokens: 4096,
+      responseMimeType: 'application/json',
+    });
+
+    if (!result.ok) {
+      errors.push(result.reason);
+      continue;
+    }
+
+    const workouts = parseWorkoutsJson(result.text);
+    if (workouts.length > 0) {
+      return jsonResponse({ workouts }, 200);
+    }
+    errors.push(`${model}: returned empty or invalid workouts JSON`);
+  }
+
+  return jsonResponse(
+    {
+      error: 'All Gemini models failed to parse workout text.',
+      details: errors,
+    },
+    502
+  );
+}
 
 async function callGeminiModel(
   model: string,
   apiKey: string,
-  prompt: string
+  prompt: string,
+  generationConfig: Record<string, unknown>
 ): Promise<GeminiCallResult> {
   try {
     const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
-    const generationConfig: Record<string, unknown> = {
-      temperature: 0.4,
-      maxOutputTokens: 512,
-    };
 
     const response = await fetch(endpoint, {
       method: 'POST',
@@ -205,4 +263,111 @@ function buildTacticalPrompt(
     `Double progression targets ready: ${targets || 'none'}.`,
     `Stalled exercises: ${stalls || 'none'}.`,
   ].join('\n');
+}
+
+function buildWorkoutParserPrompt(
+  rawText: string,
+  fileName: string | undefined,
+  lang: 'it' | 'en'
+): string {
+  const truncated = rawText.slice(0, 22000);
+  return [
+    'You are an expert strength-training program parser.',
+    'Analyze the extracted workout text/tables (which may contain multiple sheets prefixed with === SHEET: ... ===, tab-separated Google Sheets/Excel tables, CSV, or multi-day splits like Upper, Lower, Full, Push/Pull/Legs, Giorno A/B/C).',
+    'Split distinct workout days/splits into separate objects inside the "workouts" array.',
+    'If the text only has one workout day, return a single object in "workouts".',
+    `Respond ONLY with valid JSON (no markdown, no explanation) matching this exact schema (keep titles and notes concise, language=${lang}):`,
+    '{"workouts":[{"title":"string","category":"UPPER | LOWER | FULL_BODY | PUSH | PULL | LEGS | CUSTOM","exercises":[{"name":"string","sets":4,"reps":"8-10","restSeconds":90,"notes":""}]}]}',
+    `Source filename: ${fileName ?? 'pasted-text'}`,
+    'Input text:',
+    truncated,
+  ].join('\n');
+}
+
+function parseWorkoutsJson(raw: string): ParsedWorkoutOutput[] {
+  const cleaned = raw
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/```\s*$/i, '')
+    .trim();
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(cleaned);
+  } catch {
+    return [];
+  }
+
+  const candidateList = Array.isArray(parsed)
+    ? parsed
+    : typeof parsed === 'object' &&
+        parsed !== null &&
+        Array.isArray((parsed as { workouts?: unknown[] }).workouts)
+      ? (parsed as { workouts: unknown[] }).workouts
+      : [];
+
+  const workouts: ParsedWorkoutOutput[] = [];
+  for (const item of candidateList) {
+    if (typeof item !== 'object' || item === null) {
+      continue;
+    }
+    const obj = item as Record<string, unknown>;
+    const rawExercises = Array.isArray(obj['exercises']) ? obj['exercises'] : [];
+    const exercises: ParsedWorkoutExerciseOutput[] = [];
+
+    for (const exItem of rawExercises) {
+      if (typeof exItem !== 'object' || exItem === null) {
+        continue;
+      }
+      const exObj = exItem as Record<string, unknown>;
+      const name = typeof exObj['name'] === 'string' ? exObj['name'].trim() : '';
+      if (!name) {
+        continue;
+      }
+      const setsNum = Number(exObj['sets']);
+      const sets =
+        Number.isFinite(setsNum) && setsNum >= 1 && setsNum <= 20
+          ? Math.round(setsNum)
+          : 3;
+      const repsRaw = exObj['reps'];
+      const reps =
+        typeof repsRaw === 'string' && repsRaw.trim()
+          ? repsRaw.trim()
+          : typeof repsRaw === 'number' && Number.isFinite(repsRaw)
+            ? String(repsRaw)
+            : '8-12';
+      const restNum = Number(exObj['restSeconds']);
+      const restSeconds =
+        Number.isFinite(restNum) && restNum >= 15 && restNum <= 600
+          ? Math.round(restNum)
+          : 90;
+      const notes =
+        typeof exObj['notes'] === 'string' ? exObj['notes'].trim() : '';
+
+      exercises.push({
+        name,
+        sets,
+        reps,
+        restSeconds,
+        ...(notes ? { notes } : {}),
+      });
+    }
+
+    if (exercises.length === 0) {
+      continue;
+    }
+
+    const title =
+      typeof obj['title'] === 'string' && obj['title'].trim()
+        ? obj['title'].trim()
+        : `Scheda ${workouts.length + 1}`;
+    const category =
+      typeof obj['category'] === 'string' && obj['category'].trim()
+        ? obj['category'].trim().toUpperCase()
+        : 'FULL_BODY';
+
+    workouts.push({ title, category, exercises });
+  }
+
+  return workouts;
 }

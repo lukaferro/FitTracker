@@ -6,6 +6,7 @@ import {
   OnInit,
   signal,
 } from '@angular/core';
+import { AppUpdateService } from '../../core/services/app-update.service';
 import { UserPreferencesService } from '../../core/services/user-preferences.service';
 import { WorkoutService } from '../../core/services/workout.service';
 import { HistoryService } from '../history/history.service';
@@ -402,6 +403,48 @@ const CUSTOM_GEAR_ICONS = [
             }}
           </span>
         </button>
+
+        <!-- System Build & Manual APK Update Check -->
+        <section
+          class="flex flex-col gap-2.5 rounded-md border border-outline-variant/80 bg-surface-container/80 p-4 backdrop-blur-md"
+        >
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <span class="font-mono text-[10px] font-semibold tracking-wider text-on-surface-variant uppercase">
+                SYSTEM BUILD
+              </span>
+              <p class="font-mono text-[13px] font-bold text-on-surface tabular-nums">
+                v{{ appUpdate.currentVersion }} (build {{ appUpdate.currentVersionCode }})
+              </p>
+            </div>
+
+            <button
+              type="button"
+              [disabled]="appUpdate.isChecking()"
+              (click)="appUpdate.checkForUpdates(false)"
+              class="spring-interact min-h-11 rounded-sm border border-primary/50 bg-primary-container/50 px-3 font-mono text-[11px] font-bold tracking-wider text-primary uppercase disabled:opacity-60"
+            >
+              {{ appUpdate.isChecking() ? 'CHECK...' : 'Controlla Aggiornamenti' }}
+            </button>
+          </div>
+
+          @if (appUpdate.statusMessage(); as status) {
+            <p class="font-body text-[12px] text-secondary">
+              {{ status }}
+            </p>
+          }
+
+          @if (appUpdate.hasUpdate()) {
+            <button
+              type="button"
+              [disabled]="appUpdate.isDownloading()"
+              (click)="appUpdate.installUpdate()"
+              class="spring-interact min-h-11 w-full rounded-sm bg-accent-magenta px-4 font-label text-[12px] font-bold tracking-wider text-on-accent-magenta uppercase disabled:opacity-60"
+            >
+              {{ appUpdate.isDownloading() ? 'DOWNLOAD APK...' : 'Aggiorna Ora' }}
+            </button>
+          }
+        </section>
       </main>
 
       <app-hud-bottom-nav />
@@ -412,6 +455,7 @@ export class CharacterComponent implements OnInit {
   protected readonly historyService = inject(HistoryService);
   private readonly workoutService = inject(WorkoutService);
   protected readonly userPreferences = inject(UserPreferencesService);
+  protected readonly appUpdate = inject(AppUpdateService);
   protected readonly i18n = inject(I18nService);
 
   protected readonly gearIcons = CUSTOM_GEAR_ICONS;

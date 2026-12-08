@@ -1,5 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { beforeEach, describe, expect, it } from 'vitest';
+import * as XLSX from 'xlsx';
 import { SupabaseService } from '../../core/services/supabase.service';
 import { PlanImportService } from './plan-import.service';
 
@@ -72,5 +73,87 @@ describe('PlanImportService', () => {
     );
     expect(service.inferSplitType('Upper Spinta')).toBe('UPPER');
     expect(service.inferSplitType('Gambe e Glutei')).toBe('LOWER');
+  });
+
+  it('splits multi-workout text locally into Upper, Lower, and Full drafts', () => {
+    const multiText = [
+      'Upper A',
+      'Panca Piana 4x8 120s',
+      'Lat Machine 3x10 90s',
+      '',
+      'Lower B',
+      'Squat 4x6 150s',
+      'Leg Curl 3x12 90s',
+      '',
+      'Full Body C',
+      'Military Press 3x8 90s',
+      'Leg Press 3x10 120s',
+    ].join('\n');
+
+    const drafts = service.parseMultiWorkoutTextLocal(multiText);
+
+    expect(drafts).toHaveLength(3);
+    expect(drafts[0].name).toBe('Upper A');
+    expect(drafts[0].split_type).toBe('UPPER');
+    expect(drafts[0].exercises).toHaveLength(2);
+    expect(drafts[1].name).toBe('Lower B');
+    expect(drafts[1].split_type).toBe('LOWER');
+    expect(drafts[1].exercises).toHaveLength(2);
+    expect(drafts[2].name).toBe('Full Body C');
+    expect(drafts[2].split_type).toBe('FULL_BODY');
+    expect(drafts[2].exercises).toHaveLength(2);
+  });
+
+  it('parses Google Sheets tab-separated paste rows', () => {
+    const tsv = [
+      'Esercizio\tSerie\tRipetizioni\tRecupero\tNote',
+      'Panca Inclinata Manubri\t4\t8-10\t120s\tFermo al petto',
+      'Rematore Bilanciere\t4\t8\t90s\tControllato',
+    ].join('\n');
+
+    const drafts = service.parseMultiWorkoutTextLocal(tsv, 'Google_Sheet');
+
+    expect(drafts).toHaveLength(1);
+    expect(drafts[0].exercises).toHaveLength(2);
+    expect(drafts[0].exercises[0]).toMatchObject({
+      name: 'Panca Inclinata Manubri',
+      target_sets: 4,
+      target_reps: '8-10',
+      rest_seconds: 120,
+      notes: 'Fermo al petto',
+    });
+  });
+
+  it('extracts and splits multi-sheet Excel .xlsx files via SheetJS', async () => {
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(
+      wb,
+      XLSX.utils.aoa_to_sheet([
+        ['Esercizio', 'Serie', 'Ripetizioni', 'Recupero'],
+        ['Panca Piana', 4, '8-10', '120s'],
+      ]),
+      'Upper'
+    );
+    XLSX.utils.book_append_sheet(
+      wb,
+      XLSX.utils.aoa_to_sheet([
+        ['Esercizio', 'Serie', 'Ripetizioni', 'Recupero'],
+        ['Back Squat', 4, '6-8', '150s'],
+      ]),
+      'Lower'
+    );
+    const bytes = XLSX.write(wb, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer;
+    const file = new File([bytes], 'Scheda_Multi.xlsx', {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    });
+
+    const result = await service.parseUploadedFile(file);
+
+    expect(result.sourceType).toBe('spreadsheet');
+    expect(result.drafts).toHaveLength(2);
+    expect(result.drafts[0].name).toBe('Upper');
+    expect(result.drafts[0].split_type).toBe('UPPER');
+    expect(result.drafts[1].name).toBe('Lower');
+    expect(result.drafts[1].split_type).toBe('LOWER');
   });
 });
