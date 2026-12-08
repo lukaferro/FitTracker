@@ -47,3 +47,16 @@ piano_di_progetto_e_architettura.md
 system_prompt_e_schema_ai_coach.md
 src/environments/environment.development.ts
 src/environments/environment.ts
+
+# Supabase local/temp state (keep supabase/migrations/*.sql and supabase/functions/)
+supabase/.temp/
+supabase/.branches/
+
+# Android build outputs & local config
+android/.gradle/
+android/app/build/
+android/build/
+android/local.properties
+android/app/src/main/assets/public/
+android/app/src/main/assets/capacitor.config.json
+*.apk
