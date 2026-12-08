@@ -199,6 +199,19 @@ const TRANSLATIONS = {
     'import.modeLabel': 'Modalità Importazione',
     'import.replaceCurrent': 'Sostituisci scheda attuale (archivia la precedente)',
     'import.appendCurrent': 'Aggiungi alla scheda attuale',
+
+    // First-Run Onboarding Wizard
+    'onboarding.badge': 'INIZIALIZZAZIONE HUD',
+    'onboarding.step1Label': 'PASSO 01 / 02',
+    'onboarding.step1Title': 'Scegli la Lingua',
+    'onboarding.step1Desc': 'Seleziona la lingua principale dell’interfaccia e dell’AI Tactical Coach.',
+    'onboarding.continue': 'CONTINUA',
+    'onboarding.step2Label': 'PASSO 02 / 02',
+    'onboarding.step2Title': 'Carica la Tua Scheda',
+    'onboarding.step2Desc': 'Importa subito i tuoi esercizi da PDF, Excel/CSV, testo o foto della scheda.',
+    'onboarding.loadPlan': 'CARICA / INCOLLA SCHEDA',
+    'onboarding.skipForNow': 'Salta per ora',
+    'onboarding.back': 'INDIETRO',
   },
   en: {
     // Header & Bottom Nav
@@ -394,6 +407,19 @@ const TRANSLATIONS = {
     'import.modeLabel': 'Import Mode',
     'import.replaceCurrent': 'Replace current plan (archive previous)',
     'import.appendCurrent': 'Add to current plan',
+
+    // First-Run Onboarding Wizard
+    'onboarding.badge': 'HUD INITIALIZATION',
+    'onboarding.step1Label': 'STEP 01 / 02',
+    'onboarding.step1Title': 'Choose Language',
+    'onboarding.step1Desc': 'Select your primary language for the HUD and AI Tactical Coach.',
+    'onboarding.continue': 'CONTINUE',
+    'onboarding.step2Label': 'STEP 02 / 02',
+    'onboarding.step2Title': 'Load Your Workout Plan',
+    'onboarding.step2Desc': 'Import your exercises from PDF, Excel/CSV, pasted text, or a plan photo.',
+    'onboarding.loadPlan': 'LOAD / PASTE WORKOUT PLAN',
+    'onboarding.skipForNow': 'Skip for now',
+    'onboarding.back': 'BACK',
   },
 } as const;
 

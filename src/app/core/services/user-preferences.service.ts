@@ -16,12 +16,14 @@ import { SupabaseService } from './supabase.service';
 
 const PREFERENCES_ROW_ID = 'default';
 const CATEGORIES_STORAGE_KEY = 'fittracker_categories_v1';
+const ONBOARDING_STORAGE_KEY = 'fittracker_onboarding_completed_v1';
 
 interface UserPreferencesRow {
   id: string;
   language: string;
   equipped_gear_ids: unknown;
   custom_gear: unknown;
+  onboarding_completed?: boolean;
   updated_at?: string;
 }
 
@@ -75,6 +77,10 @@ export class UserPreferencesService {
   readonly categories = signal<WorkoutCategory[]>(
     this.readLocalCategories()
   );
+  readonly onboardingCompleted = signal<boolean>(
+    this.readLocalOnboardingFlag()
+  );
+  readonly hasLoadedPreferences = signal(false);
   readonly isSyncing = signal(false);
   readonly cloudSynced = signal(false);
 
@@ -118,6 +124,11 @@ export class UserPreferencesService {
           equippedGearIds: cloudEquipped,
           customGear: cloudCustom,
         });
+
+        if (typeof row.onboarding_completed === 'boolean') {
+          this.onboardingCompleted.set(row.onboarding_completed);
+          this.writeLocalOnboardingFlag(row.onboarding_completed);
+        }
       }
 
       if (!catsRes.error && Array.isArray(catsRes.data)) {
@@ -132,8 +143,15 @@ export class UserPreferencesService {
     } catch {
       this.cloudSynced.set(false);
     } finally {
+      this.hasLoadedPreferences.set(true);
       this.isSyncing.set(false);
     }
+  }
+
+  async completeOnboarding(): Promise<void> {
+    this.onboardingCompleted.set(true);
+    this.writeLocalOnboardingFlag(true);
+    await this.upsertPreferencesRow({ onboarding_completed: true });
   }
 
   async saveLanguage(lang: AppLang): Promise<void> {
@@ -270,6 +288,7 @@ export class UserPreferencesService {
         language: this.i18n.lang(),
         equipped_gear_ids: this.equippedGearIds(),
         custom_gear: this.customGear(),
+        onboarding_completed: this.onboardingCompleted(),
         updated_at: new Date().toISOString(),
         ...partial,
       };
@@ -393,5 +412,27 @@ export class UserPreferencesService {
 
   private isBuiltInId(id: string): boolean {
     return id === 'UPPER' || id === 'LOWER' || id === 'FULL_BODY';
+  }
+
+  private readLocalOnboardingFlag(): boolean {
+    if (typeof localStorage === 'undefined') {
+      return false;
+    }
+    try {
+      return localStorage.getItem(ONBOARDING_STORAGE_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  }
+
+  private writeLocalOnboardingFlag(completed: boolean): void {
+    if (typeof localStorage === 'undefined') {
+      return;
+    }
+    try {
+      localStorage.setItem(ONBOARDING_STORAGE_KEY, completed ? 'true' : 'false');
+    } catch {
+      // Ignore storage quota errors
+    }
   }
 }

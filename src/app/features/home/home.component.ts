@@ -18,6 +18,7 @@ import { UserPreferencesService } from '../../core/services/user-preferences.ser
 import { WorkoutService } from '../../core/services/workout.service';
 import { HistoryService } from '../history/history.service';
 import { SmartImportModalComponent } from '../import/smart-import-modal.component';
+import { OnboardingWizardComponent } from '../onboarding/onboarding-wizard.component';
 import { HudBottomNavComponent } from '../shared/hud-bottom-nav.component';
 import { HudHeaderComponent } from '../shared/hud-header.component';
 import { I18nService } from '../shared/i18n.service';
@@ -35,6 +36,7 @@ const GHOST_SESSION_THRESHOLD_MS = 4 * 60 * 60 * 1000;
     HudHeaderComponent,
     HudBottomNavComponent,
     SmartImportModalComponent,
+    OnboardingWizardComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -699,6 +701,10 @@ const GHOST_SESSION_THRESHOLD_MS = 4 * 60 * 60 * 1000;
           (imported)="onWorkoutImported($event)"
         />
       }
+
+      @if (showOnboarding()) {
+        <app-onboarding-wizard (completed)="onOnboardingCompleted()" />
+      }
     </div>
   `,
 })
@@ -718,6 +724,15 @@ export class HomeComponent implements OnInit {
   protected readonly showSplitSwitcher = signal(false);
   protected readonly previewWorkout = signal<WorkoutWithExercises | null>(null);
   protected readonly ghostActionBusy = signal(false);
+
+  protected readonly showOnboarding = computed<boolean>(
+    () =>
+      !this.workoutService.isLoading() &&
+      this.userPreferences.hasLoadedPreferences() &&
+      !this.userPreferences.onboardingCompleted() &&
+      this.workoutService.workouts().length === 0 &&
+      this.workoutService.archivedWorkouts().length === 0
+  );
 
   protected readonly rpgProfile = computed(() =>
     computePlayerRpgProfile(
@@ -928,6 +943,11 @@ export class HomeComponent implements OnInit {
         ? `Cartridge "${created.name}" saved to Supabase!`
         : `Scheda "${created.name}" salvata su Supabase!`
     );
+    void this.userPreferences.completeOnboarding();
+    void this.workoutService.loadWorkoutsAndHistory();
+  }
+
+  protected onOnboardingCompleted(): void {
     void this.workoutService.loadWorkoutsAndHistory();
   }
 
