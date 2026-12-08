@@ -37,7 +37,15 @@ interface AiCoachRequestBody {
   };
 }
 
-const GEMINI_MODELS = ['gemini-2.5-flash', 'gemini-2.0-flash'] as const;
+const GEMINI_MODELS = [
+  'gemini-3.5-flash-lite',
+  'gemini-3.8-flash',
+  'gemini-flash-latest',
+] as const;
+
+type GeminiCallResult =
+  | { ok: true; text: string }
+  | { ok: false; reason: string };
 
 Deno.serve(async (req: Request): Promise<Response> => {
   if (req.method === 'OPTIONS') {
@@ -67,19 +75,24 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
   const lang = body.lang === 'en' ? 'en' : 'it';
   const prompt = buildTacticalPrompt(body, lang);
+  const errors: string[] = [];
 
   for (const model of GEMINI_MODELS) {
-    const text = await callGeminiModel(model, apiKey, prompt);
-    if (text) {
-      return new Response(JSON.stringify({ briefing: text }), {
+    const result = await callGeminiModel(model, apiKey, prompt);
+    if (result.ok) {
+      return new Response(JSON.stringify({ briefing: result.text }), {
         status: 200,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       });
     }
+    errors.push(result.reason);
   }
 
   return new Response(
-    JSON.stringify({ error: 'All Gemini models failed to generate briefing.' }),
+    JSON.stringify({
+      error: 'All Gemini models failed to generate briefing.',
+      details: errors,
+    }),
     {
       status: 502,
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
@@ -91,27 +104,46 @@ async function callGeminiModel(
   model: string,
   apiKey: string,
   prompt: string
-): Promise<string | null> {
+): Promise<GeminiCallResult> {
   try {
     const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+    const generationConfig: Record<string, unknown> = {
+      temperature: 0.4,
+      maxOutputTokens: 512,
+    };
+
     const response = await fetch(endpoint, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: {
-          temperature: 0.4,
-          maxOutputTokens: 280,
-        },
+        generationConfig,
       }),
     });
 
     if (!response.ok) {
-      return null;
+      let errMsg = response.statusText || 'request failed';
+      try {
+        const errPayload = (await response.json()) as {
+          error?: { message?: string; status?: string };
+        };
+        const status = errPayload.error?.status;
+        const message = errPayload.error?.message;
+        if (status || message) {
+          errMsg = [status, message].filter(Boolean).join(': ');
+        }
+      } catch {
+        // Ignore JSON parse errors on error bodies
+      }
+      return {
+        ok: false,
+        reason: `${model}: HTTP ${response.status} ${errMsg}`.trim(),
+      };
     }
 
     const payload = (await response.json()) as {
       candidates?: Array<{
+        finishReason?: string;
         content?: { parts?: Array<{ text?: string }> };
       }>;
     };
@@ -122,9 +154,18 @@ async function callGeminiModel(
         .join(' ')
         .trim() ?? '';
 
-    return text.length > 0 ? text : null;
-  } catch {
-    return null;
+    if (text.length > 0) {
+      return { ok: true, text };
+    }
+
+    const finishReason = payload.candidates?.[0]?.finishReason ?? 'UNKNOWN';
+    return {
+      ok: false,
+      reason: `${model}: empty text (finishReason=${finishReason})`,
+    };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'network error';
+    return { ok: false, reason: `${model}: ${message}` };
   }
 }
 
