@@ -13,6 +13,7 @@ import {
   Workout,
   WorkoutCategory,
 } from '../../core/models';
+import { AiCoachService } from '../../core/services/ai-coach.service';
 import { UserPreferencesService } from '../../core/services/user-preferences.service';
 import { WorkoutService } from '../../core/services/workout.service';
 import { HistoryService } from '../history/history.service';
@@ -70,6 +71,7 @@ import { computePlayerRpgProfile } from '../shared/rpg-stats.util';
           </div>
         } @else {
           <!-- 1. AI TACTICAL COACH Terminal Box -->
+          @let activeBriefing = briefing();
           <article
             class="flex w-full flex-col gap-3 rounded-md border border-primary/60 border-t-on-primary-container/70 bg-surface-container/80 p-4 shadow-[0_0_28px_rgba(6,182,212,0.16)] backdrop-blur-md"
           >
@@ -85,29 +87,129 @@ import { computePlayerRpgProfile } from '../shared/rpg-stats.util';
                   {{ i18n.t('stats.aiCoach') }}
                 </h2>
               </div>
-              <span class="font-mono text-[12px] font-semibold text-tertiary uppercase">
-                {{ i18n.t('stats.online') }}
+
+              <span
+                class="rounded-sm border px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase"
+                [class]="
+                  activeBriefing.source === 'gemini'
+                    ? 'border-accent-magenta/60 bg-magenta-container text-on-magenta-container'
+                    : 'border-tertiary/50 bg-tertiary-container/60 text-tertiary'
+                "
+              >
+                {{
+                  activeBriefing.source === 'gemini'
+                    ? i18n.t('stats.geminiAi')
+                    : i18n.t('stats.localEngine')
+                }}
               </span>
             </header>
 
+            <!-- Tactical Briefing -->
             <div class="flex flex-col gap-2.5 font-mono">
-              <p class="font-mono text-[12px] font-medium text-secondary">
-                {{ i18n.t('stats.scanPrefix') }}
-              </p>
+              <div class="flex items-center justify-between gap-2">
+                <p class="font-mono text-[12px] font-bold text-secondary uppercase">
+                  &gt; {{ activeBriefing.headline }}
+                </p>
+                <span class="font-mono text-[11px] text-primary tabular-nums">
+                  {{ i18n.t('stats.volume7d') }}:
+                  {{ activeBriefing.volumeTrend.current7dVolumeKg.toLocaleString('en-US') }} kg
+                  @if (activeBriefing.volumeTrend.deltaPercent !== null) {
+                    ({{ activeBriefing.volumeTrend.deltaPercent >= 0 ? '+' : '' }}{{ activeBriefing.volumeTrend.deltaPercent }}%)
+                  }
+                </span>
+              </div>
+
               <p class="font-body text-[14px] leading-5 text-pretty text-on-surface">
                 {{ currentTip() }}
               </p>
-              <div class="flex items-center justify-between pt-1">
-                <span class="font-mono text-[12px] font-semibold text-on-surface-variant tabular-nums">
-                  {{ i18n.t('stats.readiness') }}: {{ readinessPct() }}%
+
+              <!-- Top Muscle Groups Chips -->
+              @if (activeBriefing.volumeTrend.topMuscleGroups.length > 0) {
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <span class="font-mono text-[10px] font-semibold text-on-surface-variant uppercase">
+                    {{ i18n.t('stats.topMuscles') }}:
+                  </span>
+                  @for (m of activeBriefing.volumeTrend.topMuscleGroups; track m.muscleGroup) {
+                    <span
+                      class="rounded-sm border border-outline-variant bg-surface-container-low px-2 py-0.5 font-mono text-[10px] text-on-surface tabular-nums"
+                    >
+                      {{ m.muscleGroup }} · {{ m.workingSets }}s
+                    </span>
+                  }
+                </div>
+              }
+
+              <!-- Double Progression Targets List -->
+              <div class="mt-1 flex flex-col gap-1.5 rounded-sm border border-outline-variant/70 bg-surface-container-low/80 p-2.5">
+                <span class="font-mono text-[11px] font-bold text-tertiary uppercase">
+                  {{ i18n.t('stats.doubleProgTargets') }} ({{ activeBriefing.doubleProgressionTargets.length }})
                 </span>
-                <button
-                  type="button"
-                  (click)="cycleCoachTip()"
-                  class="spring-interact min-h-12 rounded-sm border border-primary/50 bg-primary-container px-4 font-label text-[12px] text-on-primary-container uppercase hover:bg-primary hover:text-on-primary"
-                >
-                  {{ i18n.t('stats.nextTip') }}
-                </button>
+                @if (activeBriefing.doubleProgressionTargets.length === 0) {
+                  <p class="font-body text-[12px] text-on-surface-variant">
+                    {{ i18n.t('stats.noTargetsYet') }}
+                  </p>
+                } @else {
+                  @for (target of activeBriefing.doubleProgressionTargets; track target.exerciseId) {
+                    <div
+                      class="flex items-center justify-between gap-2 rounded-sm border border-tertiary/40 bg-tertiary-container/25 px-2.5 py-1.5"
+                    >
+                      <div class="min-w-0">
+                        <p class="truncate font-headline text-[13px] font-bold text-on-surface">
+                          {{ target.exerciseName }}
+                        </p>
+                        <p class="font-mono text-[10px] text-on-surface-variant tabular-nums">
+                          {{ target.targetSets }}×{{ target.targetReps }} · {{ target.muscleGroup }}
+                        </p>
+                      </div>
+                      <span class="shrink-0 font-mono text-[12px] font-bold text-tertiary tabular-nums">
+                        {{ target.currentWeightKg }} → {{ target.nextWeightKg }} kg
+                      </span>
+                    </div>
+                  }
+                }
+              </div>
+
+              <!-- Stalled Exercises Warning -->
+              @if (activeBriefing.stalledExercises.length > 0) {
+                <div class="flex flex-col gap-1.5 rounded-sm border border-secondary/50 bg-secondary-container/30 p-2.5">
+                  <span class="font-mono text-[11px] font-bold text-secondary uppercase">
+                    {{ i18n.t('stats.stallAlerts') }}
+                  </span>
+                  @for (stall of activeBriefing.stalledExercises; track stall.exerciseId) {
+                    <p class="font-body text-[12px] text-on-secondary-container">
+                      <strong class="font-bold">{{ stall.exerciseName }}:</strong> {{ stall.advice }}
+                    </p>
+                  }
+                </div>
+              }
+
+              <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+                <span class="font-mono text-[12px] font-semibold text-on-surface-variant tabular-nums">
+                  {{ i18n.t('stats.readiness') }}: {{ activeBriefing.readinessPct }}%
+                </span>
+
+                <div class="flex items-center gap-2">
+                  <button
+                    type="button"
+                    (click)="cycleCoachTip()"
+                    class="spring-interact min-h-11 rounded-sm border border-outline-variant bg-surface-container-low px-3 font-label text-[11px] text-on-surface uppercase hover:border-primary hover:text-primary"
+                  >
+                    {{ i18n.t('stats.nextTip') }}
+                  </button>
+
+                  <button
+                    type="button"
+                    [disabled]="aiCoach.isEnhancing()"
+                    (click)="regenerateCoachBriefing()"
+                    class="spring-interact min-h-11 rounded-sm border border-primary/50 bg-primary-container px-3 font-label text-[11px] text-on-primary-container uppercase hover:bg-primary hover:text-on-primary disabled:opacity-50"
+                  >
+                    {{
+                      aiCoach.isEnhancing()
+                        ? i18n.t('stats.analyzing')
+                        : i18n.t('stats.askCoach')
+                    }}
+                  </button>
+                </div>
               </div>
             </div>
           </article>
@@ -442,6 +544,7 @@ export class StatsComponent implements OnInit {
   protected readonly workoutService = inject(WorkoutService);
   protected readonly historyService = inject(HistoryService);
   protected readonly userPreferences = inject(UserPreferencesService);
+  protected readonly aiCoach = inject(AiCoachService);
   protected readonly i18n = inject(I18nService);
 
   protected readonly colorPalette = CATEGORY_COLOR_PALETTE;
@@ -462,69 +565,27 @@ export class StatsComponent implements OnInit {
     )
   );
 
-  protected readonly readinessPct = computed(() => {
-    const recent = this.workoutService.sessionsLast7Days();
-    const base = 78 + Math.min(20, recent * 5);
-    return Math.min(98, base);
-  });
-
-  protected readonly coachTips = computed<string[]>(() => {
-    const isEn = this.i18n.lang() === 'en';
-    const tips: string[] = [];
-    const trends = this.historyService.exerciseTrends();
-    const sessions = this.historyService.sessions();
-    const weeklyCount = this.workoutService.sessionsLast7Days();
-    const workouts = this.workoutService.workouts();
-
-    if (trends.length > 0) {
-      const top = trends[0];
-      const latest = top.points[top.points.length - 1];
-      tips.push(
-        isEn
-          ? `${top.exerciseName} peaked at ${top.personalBestKg} kg (last session: ${latest?.maxWeightKg ?? top.personalBestKg} kg). Complete all target reps across working sets to trigger +2.5 kg double progression.`
-          : `${top.exerciseName} ha raggiunto ${top.personalBestKg} kg di massimale (ultima seduta: ${latest?.maxWeightKg ?? top.personalBestKg} kg). Completa tutte le reps target nelle serie di lavoro per sbloccare +2.5 kg.`
-      );
+  protected readonly briefing = computed(() => {
+    const lang = this.i18n.lang();
+    const enhanced = this.aiCoach.enhancedBriefing();
+    if (enhanced && enhanced.lang === lang) {
+      return enhanced;
     }
-
-    if (sessions.length > 0) {
-      const totalVol = this.historyService.totalVolumeKg().toLocaleString('en-US');
-      const avgDur = this.historyService.avgDurationMinutes();
-      tips.push(
-        isEn
-          ? `Logged ${sessions.length} cleared stages for ${totalVol} kg total volume${avgDur > 0 ? ` (avg ${avgDur} min)` : ''}. Keep rest intervals crisp to maintain neural output.`
-          : `Registrate ${sessions.length} sessioni completate per ${totalVol} kg di volume totale${avgDur > 0 ? ` (media ${avgDur} min)` : ''}. Mantieni recuperi precisi per preservare la spinta neurale.`
-      );
-    }
-
-    if (workouts.length > 0) {
-      const recId = this.workoutService.recommendedWorkoutId();
-      const nextWorkout = workouts.find((w) => w.id === recId) ?? workouts[0];
-      tips.push(
-        isEn
-          ? `Weekly cadence: ${weeklyCount}/3 missions complete. Next queued stage is "${nextWorkout.name}" (${nextWorkout.exercises.length} exercises).`
-          : `Ritmo settimanale: ${weeklyCount}/3 missioni completate. Prossima scheda consigliata: "${nextWorkout.name}" (${nextWorkout.exercises.length} esercizi).`
-      );
-    }
-
-    if (tips.length === 0) {
-      tips.push(
-        isEn
-          ? 'No telemetry archived yet. Clear your first Arcade mission from the Home HUD to unlock live double-progression scans and PR tracking.'
-          : 'Nessuna telemetria archiviata. Completa la prima missione da Arcade per sbloccare la scansione doppia progressione e i record personali.'
-      );
-      tips.push(
-        isEn
-          ? 'Use Smart Import (+ LOAD NEW CARTRIDGE) to convert PDF, Excel/CSV, or whiteboard photos into playable workout stages.'
-          : 'Usa Smart Import (+ CARICA NUOVA CARTUCCIA) per convertire PDF, Excel/CSV o foto in nuove schede.'
-      );
-    }
-
-    return tips;
+    return this.aiCoach.buildLocalBriefing(
+      this.historyService.sessions(),
+      this.historyService.exerciseTrends(),
+      this.workoutService.workouts(),
+      this.workoutService.sessionsLast7Days(),
+      lang
+    );
   });
 
   protected readonly currentTip = computed(() => {
-    const list = this.coachTips();
-    return list[this.tipIndex() % list.length] ?? '';
+    const list = this.briefing().tips;
+    if (list.length === 0) {
+      return this.briefing().summary;
+    }
+    return list[this.tipIndex() % list.length] ?? this.briefing().summary;
   });
 
   ngOnInit(): void {
@@ -535,6 +596,11 @@ export class StatsComponent implements OnInit {
 
   protected cycleCoachTip(): void {
     this.tipIndex.update((i) => i + 1);
+  }
+
+  protected async regenerateCoachBriefing(): Promise<void> {
+    this.tipIndex.set(0);
+    await this.aiCoach.generateBriefing({ forceLlm: true });
   }
 
   protected openNewCategoryForm(): void {

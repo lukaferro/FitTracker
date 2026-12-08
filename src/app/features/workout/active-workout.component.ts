@@ -17,9 +17,11 @@ import {
   WorkoutSession,
   WorkoutWithExercises,
 } from '../../core/models';
+import { AiCoachService } from '../../core/services/ai-coach.service';
 import { TimerService } from '../../core/services/timer.service';
 import { UserPreferencesService } from '../../core/services/user-preferences.service';
 import { WorkoutService } from '../../core/services/workout.service';
+import { HistoryService } from '../history/history.service';
 import { I18nService } from '../shared/i18n.service';
 import { computeSessionXp } from '../shared/rpg-stats.util';
 import {
@@ -310,6 +312,29 @@ interface SessionPersonalRecord {
               </section>
             }
 
+            <!-- AI Mission Debrief Box -->
+            @let debrief = postWorkoutDebrief();
+            <section
+              aria-label="AI Mission Debrief"
+              class="flex flex-col gap-1.5 rounded-sm border border-primary/50 bg-primary-container/25 p-3"
+            >
+              <div class="flex items-center gap-1.5">
+                <span class="h-2 w-2 rounded-sm bg-primary shadow-[0_0_8px_#06B6D4]"></span>
+                <h3 class="font-label text-[11px] text-primary uppercase">
+                  {{ i18n.t('workout.aiDebriefTitle') }}
+                </h3>
+              </div>
+              <p class="font-mono text-[11px] font-semibold text-on-surface tabular-nums">
+                &gt; {{ i18n.t('workout.vsAvg') }}: {{ debrief.volumeComparison }}
+              </p>
+              <p class="font-body text-[12px] text-tertiary">
+                {{ debrief.prSummary }}
+              </p>
+              <p class="font-body text-[12px] leading-relaxed text-on-surface-variant">
+                {{ debrief.nextSessionAdvice }}
+              </p>
+            </section>
+
             <!-- Optional Session Notes -->
             <label class="flex flex-col gap-1.5">
               <span class="font-mono text-[11px] font-semibold text-on-surface-variant uppercase">
@@ -372,6 +397,8 @@ export class ActiveWorkoutComponent implements OnInit {
   protected readonly workoutService = inject(WorkoutService);
   protected readonly timerService = inject(TimerService);
   protected readonly userPreferences = inject(UserPreferencesService);
+  protected readonly historyService = inject(HistoryService);
+  protected readonly aiCoach = inject(AiCoachService);
   protected readonly i18n = inject(I18nService);
 
   private clockInterval: ReturnType<typeof setInterval> | null = null;
@@ -501,9 +528,23 @@ export class ActiveWorkoutComponent implements OnInit {
     return records;
   });
 
+  protected readonly postWorkoutDebrief = computed(() =>
+    this.aiCoach.buildPostWorkoutDebrief({
+      workoutName: this.workout()?.name ?? 'Workout',
+      completedSets: this.completedSetsCount(),
+      sessionVolumeKg: this.totalVolumeKg(),
+      personalRecordNames: this.personalRecords().map((p) => p.exerciseName),
+      historicalSessions: this.historyService.sessions(),
+      lang: this.i18n.lang(),
+    })
+  );
+
   ngOnInit(): void {
     this.destroyRef.onDestroy(() => this.stopSessionTimer());
     void this.userPreferences.loadPreferences();
+    if (this.historyService.sessions().length === 0) {
+      void this.historyService.loadHistory();
+    }
 
     const workoutId = this.route.snapshot.paramMap.get('id');
     if (!workoutId) {

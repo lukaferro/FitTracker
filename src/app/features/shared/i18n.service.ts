@@ -88,6 +88,8 @@ const TRANSLATIONS = {
     'workout.claimContinue': 'RISCATTA E CONTINUA',
     'workout.backToStage': 'CONTINUA',
     'workout.abort': 'ANNULLA',
+    'workout.aiDebriefTitle': 'AI MISSION DEBRIEF',
+    'workout.vsAvg': 'VOLUME SESSIONE',
 
     // Rest Timer
     'timer.paused': 'PAUSA',
@@ -121,6 +123,21 @@ const TRANSLATIONS = {
     'stats.archivedPlansEmpty': 'Nessuna scheda archiviata al momento.',
     'stats.restorePlan': 'RIPRISTINA COME ATTIVA',
     'stats.planRestored': 'Scheda ripristinata nella Home!',
+    'stats.localEngine': 'MOTORE LOCALE',
+    'stats.geminiAi': 'GEMINI AI',
+    'stats.askCoach': 'RIGENERA ANALISI',
+    'stats.analyzing': 'ANALISI...',
+    'stats.doubleProgTargets': 'TARGET DOUBLE PROGRESSION',
+    'stats.noTargetsYet': 'Completa tutte le reps massime target per sbloccare aumenti di carico.',
+    'stats.stallAlerts': 'SEGNALI DI STALLO (3+ SEDUTE)',
+    'stats.volume7d': 'VOL 7G',
+    'stats.topMuscles': 'FOCUS MUSCOLI',
+    'stats.apiKeyTitle': 'GEMINI API KEY (SOLO LOCALE)',
+    'stats.apiKeyHint': 'Salvata solo nel browser (localStorage), mai su Supabase.',
+    'stats.apiKeyPlaceholder': 'Incolla la tua Gemini API key...',
+    'stats.saveKey': 'SALVA KEY',
+    'stats.clearKey': 'RIMUOVI',
+    'stats.keySaved': 'Key salvata localmente',
 
     // History / Scores
     'history.noLogs': 'NESSUN LOG PRESENTE',
@@ -266,6 +283,8 @@ const TRANSLATIONS = {
     'workout.claimContinue': 'CLAIM & CONTINUE',
     'workout.backToStage': 'BACK TO STAGE',
     'workout.abort': 'ABORT',
+    'workout.aiDebriefTitle': 'AI MISSION DEBRIEF',
+    'workout.vsAvg': 'SESSION VOLUME',
 
     // Rest Timer
     'timer.paused': 'PAUSED',
@@ -299,6 +318,21 @@ const TRANSLATIONS = {
     'stats.archivedPlansEmpty': 'No archived workout plans yet.',
     'stats.restorePlan': 'RESTORE AS ACTIVE',
     'stats.planRestored': 'Plan restored to Home!',
+    'stats.localEngine': 'LOCAL ENGINE',
+    'stats.geminiAi': 'GEMINI AI',
+    'stats.askCoach': 'ASK COACH',
+    'stats.analyzing': 'SCANNING...',
+    'stats.doubleProgTargets': 'DOUBLE PROGRESSION TARGETS',
+    'stats.noTargetsYet': 'Hit top target reps across all working sets to unlock load increases.',
+    'stats.stallAlerts': 'STALL ALERTS (3+ SESSIONS)',
+    'stats.volume7d': '7D VOL',
+    'stats.topMuscles': 'TOP MUSCLES',
+    'stats.apiKeyTitle': 'GEMINI API KEY (LOCAL ONLY)',
+    'stats.apiKeyHint': 'Stored strictly in browser localStorage, never sent to Supabase.',
+    'stats.apiKeyPlaceholder': 'Paste your Gemini API key...',
+    'stats.saveKey': 'SAVE KEY',
+    'stats.clearKey': 'CLEAR',
+    'stats.keySaved': 'Key saved locally',
 
     // History / Scores
     'history.noLogs': 'NO MISSION LOGS YET',

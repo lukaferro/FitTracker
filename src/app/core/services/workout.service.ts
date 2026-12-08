@@ -575,7 +575,7 @@ export class WorkoutService {
 
       if (this.isOnline()) {
         try {
-          await this.supabase
+          const { error } = await this.supabase
             .from('workout_sessions')
             .update({
               completed_at: nowIso,
@@ -583,9 +583,24 @@ export class WorkoutService {
               notes: 'Archiviata da recupero sessione',
             })
             .in('id', ghostIds);
+          if (error) {
+            throw error;
+          }
+          return;
         } catch {
-          // Ignore sync failure; local signals already cleared
+          // Fall through to queue offline completion
         }
+      }
+
+      for (const id of ghostIds) {
+        this.enqueueItem({
+          kind: 'complete_session',
+          sessionId: id,
+          completedAt: nowIso,
+          durationMinutes: 60,
+          notes: 'Archiviata da recupero sessione',
+          enqueuedAt: nowIso,
+        });
       }
       return;
     }
@@ -888,6 +903,23 @@ export class WorkoutService {
       return { logId: existingLogId, synced: false };
     }
 
+    const existingPendingInsert = this.readQueue().find(
+      (item): item is Extract<OfflineQueueItem, { kind: 'insert_set' }> =>
+        item.kind === 'insert_set' &&
+        item.payload.session_id === payload.session_id &&
+        item.payload.exercise_id === payload.exercise_id &&
+        item.payload.set_number === payload.set_number
+    );
+    if (existingPendingInsert) {
+      const updatedQueue = this.readQueue().map((item) =>
+        item.kind === 'insert_set' && item.tempId === existingPendingInsert.tempId
+          ? { ...item, payload, enqueuedAt: now }
+          : item
+      );
+      this.writeQueue(updatedQueue);
+      return { logId: existingPendingInsert.tempId, synced: false };
+    }
+
     const tempId = `local_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
     this.enqueueItem({
       kind: 'insert_set',
@@ -906,7 +938,47 @@ export class WorkoutService {
   }
 
   private enqueueItem(item: OfflineQueueItem): void {
-    const queue = this.readQueue();
+    let queue = this.readQueue();
+
+    switch (item.kind) {
+      case 'insert_set': {
+        queue = queue.filter(
+          (q) =>
+            !(
+              q.kind === 'insert_set' &&
+              (q.tempId === item.tempId ||
+                (q.payload.session_id === item.payload.session_id &&
+                  q.payload.exercise_id === item.payload.exercise_id &&
+                  q.payload.set_number === item.payload.set_number))
+            )
+        );
+        break;
+      }
+      case 'update_set': {
+        queue = queue.filter(
+          (q) => !(q.kind === 'update_set' && q.logId === item.logId)
+        );
+        break;
+      }
+      case 'delete_set': {
+        queue = queue.filter(
+          (q) =>
+            !(
+              (q.kind === 'update_set' || q.kind === 'delete_set') &&
+              q.logId === item.logId
+            )
+        );
+        break;
+      }
+      case 'complete_session': {
+        queue = queue.filter(
+          (q) =>
+            !(q.kind === 'complete_session' && q.sessionId === item.sessionId)
+        );
+        break;
+      }
+    }
+
     queue.push(item);
     this.writeQueue(queue);
   }
