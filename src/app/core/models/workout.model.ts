@@ -1,4 +1,4 @@
-export type SplitType = 'UPPER' | 'LOWER' | 'FULL_BODY';
+export type SplitType = 'UPPER' | 'LOWER' | 'FULL_BODY' | (string & {});
 
 export interface Workout {
   id: string;
@@ -38,7 +38,26 @@ export interface SplitMeta {
   accentHex: string;
 }
 
-export const SPLIT_META: Record<SplitType, SplitMeta> = {
+export interface WorkoutCategory {
+  id: string;
+  label: string;
+  shortLabel: string;
+  colorHex: string;
+  isCustom: boolean;
+}
+
+export const CATEGORY_COLOR_PALETTE: readonly string[] = [
+  '#F59E0B', // Laser Amber
+  '#06B6D4', // Neon Cyan
+  '#10B981', // Pixel Emerald
+  '#EC4899', // Accent Magenta
+  '#8B5CF6', // Cyber Violet
+  '#EF4444', // Crimson Pulse
+  '#3B82F6', // Electric Blue
+  '#84CC16', // Acid Lime
+];
+
+export const SPLIT_META: Record<string, SplitMeta> = {
   UPPER: {
     label: 'Upper Body',
     shortLabel: 'UPPER',
@@ -55,6 +74,20 @@ export const SPLIT_META: Record<SplitType, SplitMeta> = {
     accentHex: '#10B981',
   },
 };
+
+export function getDefaultSplitMeta(split: string): SplitMeta {
+  const key = split.trim().toUpperCase();
+  const preset = SPLIT_META[key];
+  if (preset) {
+    return preset;
+  }
+  const cleanLabel = split.trim() || 'CUSTOM';
+  return {
+    label: cleanLabel,
+    shortLabel: cleanLabel.toUpperCase().slice(0, 12),
+    accentHex: '#EC4899',
+  };
+}
 
 /**
  * Parses a target_reps string (e.g. "8-10", "8–12", "12") into numeric bounds.
@@ -80,4 +113,14 @@ export function parseRepRange(targetReps: string): RepRange {
   }
 
   return { min: 8, max: 12 };
+}
+
+/**
+ * Formats a rest duration in seconds as M:SS (e.g. 90 -> "1:30", 45 -> "0:45").
+ */
+export function formatRestTime(seconds: number): string {
+  const safeSeconds = Number.isFinite(seconds) ? Math.max(0, Math.round(seconds)) : 0;
+  const mins = Math.floor(safeSeconds / 60);
+  const rem = safeSeconds % 60;
+  return `${mins}:${String(rem).padStart(2, '0')}`;
 }

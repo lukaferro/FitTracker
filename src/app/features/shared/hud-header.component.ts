@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, inject, input } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { UserPreferencesService } from '../../core/services/user-preferences.service';
 import { AmbientGlitchService } from './ambient-glitch.service';
 import { I18nService } from './i18n.service';
 import { LfLogoComponent } from './lf-logo.component';
@@ -36,7 +37,7 @@ import { LfLogoComponent } from './lf-logo.component';
         <!-- Quick IT / EN Language Toggle -->
         <button
           type="button"
-          (click)="i18n.toggleLang()"
+          (click)="toggleLanguage()"
           [attr.aria-label]="
             i18n.lang() === 'it' ? 'Switch language to English' : 'Cambia lingua in Italiano'
           "
@@ -71,10 +72,16 @@ import { LfLogoComponent } from './lf-logo.component';
 export class HudHeaderComponent {
   protected readonly i18n = inject(I18nService);
   protected readonly ambientGlitch = inject(AmbientGlitchService);
+  private readonly userPreferences = inject(UserPreferencesService);
 
   readonly title = input.required<string>();
   readonly level = input<number>(1);
   readonly subtitle = input<string | null>(null);
   readonly showCharacterButton = input<boolean>(true);
   readonly rightBadge = input<string | null>(null);
+
+  protected toggleLanguage(): void {
+    const next = this.i18n.lang() === 'it' ? 'en' : 'it';
+    void this.userPreferences.saveLanguage(next);
+  }
 }

@@ -6,18 +6,17 @@ import {
   OnInit,
   signal,
 } from '@angular/core';
+import { UserPreferencesService } from '../../core/services/user-preferences.service';
 import { WorkoutService } from '../../core/services/workout.service';
 import { HistoryService } from '../history/history.service';
 import { HudBottomNavComponent } from '../shared/hud-bottom-nav.component';
 import { HudHeaderComponent } from '../shared/hud-header.component';
 import { I18nService } from '../shared/i18n.service';
+import { ProfileMedalComponent } from '../shared/profile-medal.component';
 import {
-  CharacterStorageState,
   computePlayerRpgProfile,
   DEFAULT_GEAR_CATALOG,
   GearItem,
-  readCharacterStorageState,
-  writeCharacterStorageState,
 } from '../shared/rpg-stats.util';
 
 const CUSTOM_GEAR_ICONS = [
@@ -30,7 +29,7 @@ const CUSTOM_GEAR_ICONS = [
 
 @Component({
   selector: 'app-character',
-  imports: [HudHeaderComponent, HudBottomNavComponent],
+  imports: [HudHeaderComponent, HudBottomNavComponent, ProfileMedalComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="relative flex min-h-dvh flex-col justify-between">
@@ -45,7 +44,7 @@ const CUSTOM_GEAR_ICONS = [
         @if (historyService.isLoading() && historyService.sessions().length === 0) {
           <div class="arcade-skeleton flex flex-col gap-3 rounded-md p-4">
             <div class="flex items-center gap-3">
-              <div class="arcade-skeleton-line h-16 w-16 rounded-sm"></div>
+              <div class="arcade-skeleton-line h-[74px] w-[74px] rounded-sm"></div>
               <div class="flex flex-1 flex-col gap-2">
                 <div class="arcade-skeleton-line h-4 w-36 rounded-sm"></div>
                 <div class="arcade-skeleton-line h-3 w-44 rounded-sm"></div>
@@ -62,29 +61,15 @@ const CUSTOM_GEAR_ICONS = [
             <div class="arcade-skeleton-line h-3 w-full rounded-sm"></div>
           </div>
         } @else {
-          <!-- 1. Character Identity & XP Card -->
+          <!-- 1. Character Identity & Glitched Profile Medal Card -->
           <article
             class="flex w-full flex-col gap-3 rounded-md border border-outline-variant/80 border-t-primary/50 bg-surface-container/80 p-4 shadow-[0_12px_32px_rgba(0,0,0,0.55)] backdrop-blur-md"
           >
-            <div class="flex items-center gap-3">
-              <!-- 8-bit Cyber Helmet Emblem -->
-              <div
-                class="flex h-16 w-16 shrink-0 items-center justify-center rounded-sm border border-primary/60 bg-primary-container text-primary shadow-[0_0_16px_rgba(6,182,212,0.3)]"
-              >
-                <svg
-                  class="h-10 w-10"
-                  viewBox="0 0 16 16"
-                  fill="currentColor"
-                  aria-hidden="true"
-                >
-                  <rect x="4" y="2" width="8" height="2"></rect>
-                  <rect x="3" y="4" width="10" height="3"></rect>
-                  <rect x="2" y="7" width="3" height="4"></rect>
-                  <rect x="11" y="7" width="3" height="4"></rect>
-                  <rect x="5" y="7" width="6" height="2" fill="#F59E0B"></rect>
-                  <rect x="4" y="11" width="8" height="3"></rect>
-                </svg>
-              </div>
+            <div class="flex items-center gap-3.5">
+              <app-profile-medal
+                [level]="rpgProfile().level"
+                [rank]="rpgProfile().rankTitle"
+              />
 
               <div class="flex flex-1 flex-col gap-1">
                 <div class="flex items-center justify-between gap-2">
@@ -203,15 +188,31 @@ const CUSTOM_GEAR_ICONS = [
           </article>
         }
 
-        <!-- 3. Gear & Loadout Customization (Presets + Custom Gear) -->
+        <!-- 3. Gear & Loadout Customization (Cloud Synced to Supabase + Custom Gear) -->
         <section aria-label="Gear Loadout" class="flex flex-col gap-2">
-          <div class="flex items-center justify-between">
+          <div class="flex items-center justify-between gap-2">
             <h2 class="font-label text-[12px] text-on-surface-variant uppercase">
               {{ i18n.t('char.equippedGear') }}
             </h2>
-            <span class="font-mono text-[12px] font-semibold text-primary uppercase tabular-nums">
-              {{ equippedCount() }} / {{ allGear().length }} {{ i18n.t('char.slots') }}
-            </span>
+            <div class="flex items-center gap-2">
+              <span
+                class="rounded-sm border px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase"
+                [class]="
+                  userPreferences.cloudSynced()
+                    ? 'border-tertiary/50 bg-tertiary-container/50 text-tertiary'
+                    : 'border-outline-variant bg-surface-container-low text-on-surface-variant'
+                "
+              >
+                {{
+                  userPreferences.cloudSynced()
+                    ? i18n.t('stats.cloudSynced')
+                    : i18n.t('stats.localCache')
+                }}
+              </span>
+              <span class="font-mono text-[12px] font-semibold text-primary uppercase tabular-nums">
+                {{ equippedCount() }} / {{ allGear().length }} {{ i18n.t('char.slots') }}
+              </span>
+            </div>
           </div>
 
           <div class="flex flex-col gap-2">
@@ -410,12 +411,10 @@ const CUSTOM_GEAR_ICONS = [
 export class CharacterComponent implements OnInit {
   protected readonly historyService = inject(HistoryService);
   private readonly workoutService = inject(WorkoutService);
+  protected readonly userPreferences = inject(UserPreferencesService);
   protected readonly i18n = inject(I18nService);
 
   protected readonly gearIcons = CUSTOM_GEAR_ICONS;
-  protected readonly storageState = signal<CharacterStorageState>(
-    readCharacterStorageState()
-  );
   protected readonly savedBanner = signal(false);
 
   protected readonly showCustomForm = signal(false);
@@ -425,7 +424,7 @@ export class CharacterComponent implements OnInit {
 
   protected readonly allGear = computed<GearItem[]>(() => [
     ...DEFAULT_GEAR_CATALOG,
-    ...this.storageState().customGear,
+    ...this.userPreferences.customGear(),
   ]);
 
   protected readonly rpgProfile = computed(() =>
@@ -436,32 +435,30 @@ export class CharacterComponent implements OnInit {
   );
 
   protected readonly equippedCount = computed(
-    () => this.storageState().equippedGearIds.length
+    () => this.userPreferences.equippedGearIds().length
   );
 
   ngOnInit(): void {
+    void this.userPreferences.loadPreferences();
     void this.workoutService.loadWorkoutsAndHistory();
     void this.historyService.loadHistory();
   }
 
   protected isEquipped(gearId: string): boolean {
-    return this.storageState().equippedGearIds.includes(gearId);
+    return this.userPreferences.equippedGearIds().includes(gearId);
   }
 
   protected toggleGear(gearId: string): void {
     this.savedBanner.set(false);
-    this.storageState.update((curr) => {
-      const exists = curr.equippedGearIds.includes(gearId);
-      const nextGear = exists
-        ? curr.equippedGearIds.filter((id) => id !== gearId)
-        : [...curr.equippedGearIds, gearId];
-      const next: CharacterStorageState = {
-        ...curr,
-        equippedGearIds: nextGear,
-      };
-      writeCharacterStorageState(next);
-      return next;
-    });
+    const currentIds = this.userPreferences.equippedGearIds();
+    const exists = currentIds.includes(gearId);
+    const nextIds = exists
+      ? currentIds.filter((id) => id !== gearId)
+      : [...currentIds, gearId];
+    void this.userPreferences.saveGearState(
+      nextIds,
+      this.userPreferences.customGear()
+    );
   }
 
   protected onNameInput(event: Event): void {
@@ -490,14 +487,9 @@ export class CharacterComponent implements OnInit {
       isCustom: true,
     };
 
-    this.storageState.update((curr) => {
-      const next: CharacterStorageState = {
-        equippedGearIds: [...curr.equippedGearIds, newItem.id],
-        customGear: [...curr.customGear, newItem],
-      };
-      writeCharacterStorageState(next);
-      return next;
-    });
+    const nextIds = [...this.userPreferences.equippedGearIds(), newItem.id];
+    const nextCustom = [...this.userPreferences.customGear(), newItem];
+    void this.userPreferences.saveGearState(nextIds, nextCustom);
 
     this.newGearName.set('');
     this.newGearBonus.set('');
@@ -507,14 +499,13 @@ export class CharacterComponent implements OnInit {
   }
 
   protected removeCustomGear(gearId: string): void {
-    this.storageState.update((curr) => {
-      const next: CharacterStorageState = {
-        equippedGearIds: curr.equippedGearIds.filter((id) => id !== gearId),
-        customGear: curr.customGear.filter((g) => g.id !== gearId),
-      };
-      writeCharacterStorageState(next);
-      return next;
-    });
+    const nextIds = this.userPreferences
+      .equippedGearIds()
+      .filter((id) => id !== gearId);
+    const nextCustom = this.userPreferences
+      .customGear()
+      .filter((g) => g.id !== gearId);
+    void this.userPreferences.saveGearState(nextIds, nextCustom);
   }
 
   protected cancelCustomGear(): void {
@@ -524,7 +515,10 @@ export class CharacterComponent implements OnInit {
   }
 
   protected saveLoadout(): void {
-    writeCharacterStorageState(this.storageState());
+    void this.userPreferences.saveGearState(
+      this.userPreferences.equippedGearIds(),
+      this.userPreferences.customGear()
+    );
     this.savedBanner.set(true);
     setTimeout(() => {
       this.savedBanner.set(false);

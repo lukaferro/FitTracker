@@ -18,6 +18,7 @@ import {
   WorkoutWithExercises,
 } from '../../core/models';
 import { TimerService } from '../../core/services/timer.service';
+import { UserPreferencesService } from '../../core/services/user-preferences.service';
 import { WorkoutService } from '../../core/services/workout.service';
 import { I18nService } from '../shared/i18n.service';
 import { computeSessionXp } from '../shared/rpg-stats.util';
@@ -41,6 +42,10 @@ interface SessionPersonalRecord {
   template: `
     <div
       [attr.data-split]="workout()?.split_type ?? 'UPPER'"
+      [style.--accent]="activeCategory().colorHex"
+      [style.--accent-soft]="userPreferences.hexToRgba(activeCategory().colorHex, 0.18)"
+      [style.--accent-border]="userPreferences.hexToRgba(activeCategory().colorHex, 0.48)"
+      [style.--accent-glow]="userPreferences.hexToRgba(activeCategory().colorHex, 0.42)"
       class="relative flex min-h-dvh flex-col"
     >
       <!-- Contextual Arcade Stage Header -->
@@ -61,7 +66,10 @@ interface SessionPersonalRecord {
 
           <div class="flex min-w-0 flex-col">
             @if (workout(); as w) {
-              <span class="font-label text-[12px] tracking-wider text-primary uppercase">
+              <span
+                class="font-label text-[12px] tracking-wider uppercase"
+                [style.color]="activeCategory().colorHex"
+              >
                 {{ i18n.t('workout.stage') }} · {{ splitLabel(w.split_type) }}
               </span>
             }
@@ -80,7 +88,9 @@ interface SessionPersonalRecord {
         <button
           type="button"
           (click)="openFinishModal()"
-          class="spring-interact inline-flex min-h-12 shrink-0 items-center justify-center rounded-sm bg-primary px-4 font-label text-[13px] font-bold tracking-wider text-on-primary uppercase shadow-[0_0_16px_rgba(6,182,212,0.35)] hover:bg-on-primary-container"
+          class="spring-interact inline-flex min-h-12 shrink-0 items-center justify-center rounded-sm px-4 font-label text-[13px] font-bold tracking-wider text-on-primary uppercase"
+          [style.background-color]="activeCategory().colorHex"
+          [style.box-shadow]="'0 0 16px ' + userPreferences.hexToRgba(activeCategory().colorHex, 0.35)"
         >
           {{ i18n.t('workout.clear') }}
         </button>
@@ -361,6 +371,7 @@ export class ActiveWorkoutComponent implements OnInit {
   private readonly destroyRef = inject(DestroyRef);
   protected readonly workoutService = inject(WorkoutService);
   protected readonly timerService = inject(TimerService);
+  protected readonly userPreferences = inject(UserPreferencesService);
   protected readonly i18n = inject(I18nService);
 
   private clockInterval: ReturnType<typeof setInterval> | null = null;
@@ -369,6 +380,9 @@ export class ActiveWorkoutComponent implements OnInit {
   protected readonly isSessionTimerRunning = signal(false);
 
   protected readonly workout = signal<WorkoutWithExercises | null>(null);
+  protected readonly activeCategory = computed(() =>
+    this.userPreferences.getCategoryMeta(this.workout()?.split_type ?? 'UPPER')
+  );
   protected readonly session = signal<WorkoutSession | null>(null);
   protected readonly setsByExercise = signal<Map<string, ActiveSetRow[]>>(
     new Map()
@@ -489,6 +503,7 @@ export class ActiveWorkoutComponent implements OnInit {
 
   ngOnInit(): void {
     this.destroyRef.onDestroy(() => this.stopSessionTimer());
+    void this.userPreferences.loadPreferences();
 
     const workoutId = this.route.snapshot.paramMap.get('id');
     if (!workoutId) {
@@ -500,8 +515,8 @@ export class ActiveWorkoutComponent implements OnInit {
     void this.initWorkoutSession(workoutId);
   }
 
-  protected splitLabel(split: keyof typeof SPLIT_META): string {
-    return SPLIT_META[split].shortLabel;
+  protected splitLabel(split: keyof typeof SPLIT_META | string): string {
+    return this.userPreferences.getCategoryMeta(String(split)).shortLabel;
   }
 
   protected goHome(): void {

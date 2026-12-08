@@ -34,6 +34,7 @@ export class WorkoutService {
   private isFlushing = false;
 
   readonly workouts = signal<WorkoutWithExercises[]>([]);
+  readonly archivedWorkouts = signal<WorkoutWithExercises[]>([]);
   readonly recentSessions = signal<WorkoutSession[]>([]);
   readonly activeSession = signal<WorkoutSession | null>(null);
   readonly isLoading = signal(false);
@@ -113,7 +114,6 @@ export class WorkoutService {
         this.supabase
           .from('workouts')
           .select('*')
-          .eq('is_active', true)
           .order('order_index', { ascending: true }),
         this.supabase
           .from('exercises')
@@ -123,7 +123,7 @@ export class WorkoutService {
           .from('workout_sessions')
           .select('*')
           .order('started_at', { ascending: false })
-          .limit(20),
+          .limit(30),
       ]);
 
       if (workoutsRes.error) {
@@ -152,7 +152,15 @@ export class WorkoutService {
         exercises: exercisesByWorkout.get(w.id) ?? [],
       }));
 
-      this.workouts.set(combined);
+      const activeList = combined
+        .filter((w) => w.is_active)
+        .sort((a, b) => a.order_index - b.order_index);
+      const archivedList = combined
+        .filter((w) => !w.is_active)
+        .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+
+      this.workouts.set(activeList);
+      this.archivedWorkouts.set(archivedList);
       this.recentSessions.set(rawSessions);
       await this.restoreActiveSession(rawSessions);
     } catch (err) {
@@ -165,7 +173,9 @@ export class WorkoutService {
   }
 
   async getWorkoutById(workoutId: string): Promise<WorkoutWithExercises | null> {
-    const cached = this.workouts().find((w) => w.id === workoutId);
+    const cached =
+      this.workouts().find((w) => w.id === workoutId) ??
+      this.archivedWorkouts().find((w) => w.id === workoutId);
     if (cached) {
       return cached;
     }
@@ -473,6 +483,225 @@ export class WorkoutService {
       await this.supabase.from('workout_sessions').delete().eq('id', sessionId);
     } catch {
       // Ignore cleanup errors on discard
+    }
+  }
+
+  async resetActiveSessionTimer(
+    sessionId: string
+  ): Promise<WorkoutSession | null> {
+    const target =
+      this.activeSession()?.id === sessionId
+        ? this.activeSession()
+        : this.recentSessions().find((s) => s.id === sessionId) ?? null;
+
+    if (!target) {
+      return null;
+    }
+
+    await this.resolveGhostSessions('discard', 4, sessionId);
+    return this.resetSessionStartTime(target);
+  }
+
+  async resolveGhostSessions(
+    mode: 'complete' | 'discard',
+    thresholdHours = 4,
+    excludeSessionId?: string
+  ): Promise<void> {
+    const cutoffMs = Date.now() - thresholdHours * 60 * 60 * 1000;
+    const cutoffIso = new Date(cutoffMs).toISOString();
+    const nowIso = new Date().toISOString();
+
+    const ghostIdSet = new Set<string>();
+    const active = this.activeSession();
+    if (active && !active.completed_at && active.id !== excludeSessionId) {
+      const startedMs = Date.parse(active.started_at);
+      if (!Number.isFinite(startedMs) || startedMs < cutoffMs) {
+        ghostIdSet.add(active.id);
+      }
+    }
+
+    for (const s of this.recentSessions()) {
+      if (!s.completed_at && s.id !== excludeSessionId) {
+        const startedMs = Date.parse(s.started_at);
+        if (!Number.isFinite(startedMs) || startedMs < cutoffMs) {
+          ghostIdSet.add(s.id);
+        }
+      }
+    }
+
+    if (this.isOnline()) {
+      try {
+        const { data: dbGhosts } = await this.supabase
+          .from('workout_sessions')
+          .select('id')
+          .is('completed_at', null)
+          .lt('started_at', cutoffIso);
+
+        if (Array.isArray(dbGhosts)) {
+          for (const row of dbGhosts as Array<{ id: string }>) {
+            if (row.id && row.id !== excludeSessionId) {
+              ghostIdSet.add(row.id);
+            }
+          }
+        }
+      } catch {
+        // Fallback to local ghost set
+      }
+    }
+
+    const ghostIds = Array.from(ghostIdSet);
+    if (ghostIds.length === 0) {
+      return;
+    }
+
+    if (active && ghostIdSet.has(active.id)) {
+      this.activeSession.set(null);
+      this.clearStoredSessionId();
+    }
+
+    if (mode === 'complete') {
+      this.recentSessions.update((list) =>
+        list.map((s) =>
+          ghostIdSet.has(s.id)
+            ? {
+                ...s,
+                completed_at: nowIso,
+                duration_minutes: s.duration_minutes ?? 60,
+                notes: s.notes ?? 'Archiviata da recupero sessione',
+              }
+            : s
+        )
+      );
+
+      if (this.isOnline()) {
+        try {
+          await this.supabase
+            .from('workout_sessions')
+            .update({
+              completed_at: nowIso,
+              duration_minutes: 60,
+              notes: 'Archiviata da recupero sessione',
+            })
+            .in('id', ghostIds);
+        } catch {
+          // Ignore sync failure; local signals already cleared
+        }
+      }
+      return;
+    }
+
+    // mode === 'discard': delete empty sessions, close sessions that have set_logs
+    let loggedIdSet = new Set<string>();
+    if (this.isOnline()) {
+      try {
+        const { data: logsData } = await this.supabase
+          .from('set_logs')
+          .select('session_id')
+          .in('session_id', ghostIds);
+
+        if (Array.isArray(logsData)) {
+          loggedIdSet = new Set(
+            (logsData as Array<{ session_id: string }>).map((l) => l.session_id)
+          );
+        }
+      } catch {
+        // Ignore log check error
+      }
+    }
+
+    const emptyIds = ghostIds.filter((id) => !loggedIdSet.has(id));
+    const loggedIds = ghostIds.filter((id) => loggedIdSet.has(id));
+
+    this.recentSessions.update((list) =>
+      list
+        .filter((s) => !emptyIds.includes(s.id))
+        .map((s) =>
+          loggedIdSet.has(s.id)
+            ? {
+                ...s,
+                completed_at: nowIso,
+                duration_minutes: s.duration_minutes ?? 60,
+              }
+            : s
+        )
+    );
+
+    if (this.isOnline()) {
+      if (emptyIds.length > 0) {
+        try {
+          const { error } = await this.supabase
+            .from('workout_sessions')
+            .delete()
+            .in('id', emptyIds);
+          if (error) {
+            await this.supabase
+              .from('workout_sessions')
+              .update({
+                completed_at: nowIso,
+                duration_minutes: 1,
+                notes: 'Sessione scartata',
+              })
+              .in('id', emptyIds);
+          }
+        } catch {
+          // Ignore cleanup errors
+        }
+      }
+
+      if (loggedIds.length > 0) {
+        try {
+          await this.supabase
+            .from('workout_sessions')
+            .update({
+              completed_at: nowIso,
+              duration_minutes: 60,
+            })
+            .in('id', loggedIds);
+        } catch {
+          // Ignore cleanup errors
+        }
+      }
+    }
+  }
+
+  async restoreArchivedWorkout(workoutId: string): Promise<void> {
+    const target = this.archivedWorkouts().find((w) => w.id === workoutId);
+    if (target) {
+      const restored: WorkoutWithExercises = { ...target, is_active: true };
+      this.archivedWorkouts.update((list) =>
+        list.filter((w) => w.id !== workoutId)
+      );
+      this.workouts.update((list) =>
+        [...list, restored].sort((a, b) => a.order_index - b.order_index)
+      );
+    }
+
+    try {
+      await this.supabase
+        .from('workouts')
+        .update({ is_active: true })
+        .eq('id', workoutId);
+      await this.loadWorkoutsAndHistory();
+    } catch {
+      // Optimistic state kept
+    }
+  }
+
+  async archiveWorkout(workoutId: string): Promise<void> {
+    const target = this.workouts().find((w) => w.id === workoutId);
+    if (target) {
+      const archived: WorkoutWithExercises = { ...target, is_active: false };
+      this.workouts.update((list) => list.filter((w) => w.id !== workoutId));
+      this.archivedWorkouts.update((list) => [archived, ...list]);
+    }
+
+    try {
+      await this.supabase
+        .from('workouts')
+        .update({ is_active: false })
+        .eq('id', workoutId);
+    } catch {
+      // Optimistic state kept
     }
   }
 

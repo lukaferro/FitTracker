@@ -7,7 +7,13 @@ import {
   signal,
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { Workout } from '../../core/models';
+import {
+  CATEGORY_COLOR_PALETTE,
+  formatRestTime,
+  Workout,
+  WorkoutCategory,
+} from '../../core/models';
+import { UserPreferencesService } from '../../core/services/user-preferences.service';
 import { WorkoutService } from '../../core/services/workout.service';
 import { HistoryService } from '../history/history.service';
 import { SmartImportModalComponent } from '../import/smart-import-modal.component';
@@ -107,7 +113,137 @@ import { computePlayerRpgProfile } from '../shared/rpg-stats.util';
           </article>
         }
 
-        <!-- 2. '+ LOAD NEW CARTRIDGE' Plan Importer Card -->
+        <!-- 2. Custom Workout Categories & Unique Colors Manager -->
+        <article
+          class="flex w-full flex-col gap-3 rounded-md border border-outline-variant/80 border-t-secondary/60 bg-surface-container/80 p-4 shadow-[0_12px_32px_rgba(0,0,0,0.55)] backdrop-blur-md"
+        >
+          <header class="flex items-start justify-between gap-2">
+            <div>
+              <h2 class="font-label text-[12px] text-secondary uppercase">
+                {{ i18n.t('stats.categoriesTitle') }}
+              </h2>
+              <p class="mt-0.5 font-body text-[12px] text-on-surface-variant">
+                {{ i18n.t('stats.categoriesDesc') }}
+              </p>
+            </div>
+            <span
+              class="shrink-0 rounded-sm border px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase"
+              [class]="
+                userPreferences.cloudSynced()
+                  ? 'border-tertiary/50 bg-tertiary-container/50 text-tertiary'
+                  : 'border-outline-variant bg-surface-container-low text-on-surface-variant'
+              "
+            >
+              {{
+                userPreferences.cloudSynced()
+                  ? i18n.t('stats.cloudSynced')
+                  : i18n.t('stats.localCache')
+              }}
+            </span>
+          </header>
+
+          <div class="flex flex-wrap gap-2">
+            @for (cat of userPreferences.categories(); track cat.id) {
+              <div
+                class="flex items-center gap-2 rounded-sm border px-2.5 py-1.5"
+                [style.border-color]="userPreferences.hexToRgba(cat.colorHex, 0.7)"
+                [style.background-color]="userPreferences.hexToRgba(cat.colorHex, 0.14)"
+              >
+                <button
+                  type="button"
+                  (click)="startEditCategory(cat)"
+                  class="spring-interact flex items-center gap-1.5 font-mono text-[11px] font-bold uppercase"
+                  [style.color]="cat.colorHex"
+                >
+                  <span
+                    class="h-2.5 w-2.5 rounded-full"
+                    [style.background-color]="cat.colorHex"
+                  ></span>
+                  <span>{{ cat.label }}</span>
+                </button>
+                @if (cat.isCustom) {
+                  <button
+                    type="button"
+                    (click)="deleteCategory(cat.id)"
+                    [attr.aria-label]="'Delete ' + cat.label"
+                    class="text-on-surface-variant hover:text-error"
+                  >
+                    <span class="material-symbols-outlined text-[14px]" aria-hidden="true">
+                      close
+                    </span>
+                  </button>
+                }
+              </div>
+            }
+          </div>
+
+          @if (!showCategoryForm()) {
+            <button
+              type="button"
+              (click)="openNewCategoryForm()"
+              class="spring-interact flex min-h-11 w-full items-center justify-center rounded-sm border border-dashed border-secondary/50 bg-surface-container-low/80 font-mono text-[11px] font-semibold tracking-wider text-secondary uppercase hover:border-secondary"
+            >
+              {{ i18n.t('stats.addCategory') }}
+            </button>
+          } @else {
+            <div
+              class="flex flex-col gap-2.5 rounded-sm border border-secondary/50 bg-surface-container-low/95 p-3"
+            >
+              <label class="flex flex-col gap-1">
+                <span class="font-mono text-[10px] font-semibold text-on-surface-variant uppercase">
+                  {{ i18n.t('stats.categoryName') }}
+                </span>
+                <input
+                  type="text"
+                  [value]="categoryLabelInput()"
+                  (input)="onCategoryLabelInput($event)"
+                  [placeholder]="i18n.t('stats.categoryPlaceholder')"
+                  class="min-h-11 rounded-sm border border-outline-variant bg-surface-container px-3 font-body text-[13px] font-bold text-on-surface outline-none focus:border-primary"
+                />
+              </label>
+
+              <div class="flex flex-col gap-1">
+                <span class="font-mono text-[10px] font-semibold text-on-surface-variant uppercase">
+                  {{ i18n.t('stats.categoryColor') }}
+                </span>
+                <div class="grid grid-cols-8 gap-1.5">
+                  @for (hex of colorPalette; track hex) {
+                    <button
+                      type="button"
+                      (click)="categoryColorInput.set(hex)"
+                      [attr.aria-label]="'Select color ' + hex"
+                      class="spring-interact flex h-9 items-center justify-center rounded-sm border-2"
+                      [style.background-color]="hex"
+                      [style.border-color]="
+                        categoryColorInput() === hex ? '#FFFFFF' : 'transparent'
+                      "
+                    ></button>
+                  }
+                </div>
+              </div>
+
+              <div class="flex gap-2 pt-1">
+                <button
+                  type="button"
+                  (click)="cancelCategoryForm()"
+                  class="spring-interact min-h-11 flex-1 rounded-sm border border-outline-variant bg-surface-container font-label text-[11px] text-on-surface-variant uppercase"
+                >
+                  {{ i18n.t('char.cancel') }}
+                </button>
+                <button
+                  type="button"
+                  [disabled]="!categoryLabelInput().trim()"
+                  (click)="saveCategory()"
+                  class="spring-interact min-h-11 flex-1 rounded-sm bg-secondary font-label text-[11px] font-bold text-on-secondary uppercase disabled:opacity-50"
+                >
+                  {{ i18n.t('stats.saveCategory') }}
+                </button>
+              </div>
+            </div>
+          }
+        </article>
+
+        <!-- 3. '+ LOAD NEW CARTRIDGE' Plan Importer Card -->
         <article
           class="flex w-full flex-col gap-3.5 rounded-md border border-accent-magenta/50 border-t-on-magenta-container/60 bg-surface-container/85 p-4 shadow-[0_12px_32px_rgba(0,0,0,0.55)] backdrop-blur-md"
         >
@@ -174,7 +310,80 @@ import { computePlayerRpgProfile } from '../shared/rpg-stats.util';
           </div>
         </article>
 
-        <!-- 3. Quick Access to Character & Gear + Scores -->
+        <!-- 4. Archived Plans / Plan History -->
+        <article
+          class="flex w-full flex-col gap-3 rounded-md border border-outline-variant/80 border-t-primary/50 bg-surface-container/80 p-4 shadow-[0_12px_32px_rgba(0,0,0,0.55)] backdrop-blur-md"
+        >
+          <header class="flex items-center justify-between gap-2">
+            <h2 class="font-label text-[12px] text-on-surface uppercase">
+              {{ i18n.t('stats.archivedPlansTitle') }}
+            </h2>
+            <span class="font-mono text-[12px] font-semibold text-primary tabular-nums">
+              {{ workoutService.archivedWorkouts().length }}
+            </span>
+          </header>
+
+          @if (workoutService.archivedWorkouts().length === 0) {
+            <p class="font-body text-[12px] text-on-surface-variant">
+              {{ i18n.t('stats.archivedPlansEmpty') }}
+            </p>
+          } @else {
+            <div class="flex flex-col gap-2">
+              @for (arch of workoutService.archivedWorkouts(); track arch.id) {
+                @let expanded = expandedArchivedId() === arch.id;
+                @let cat = userPreferences.getCategoryMeta(arch.split_type);
+
+                <div
+                  class="overflow-hidden rounded-sm border bg-surface-container-low/85"
+                  [style.border-color]="userPreferences.hexToRgba(cat.colorHex, 0.45)"
+                >
+                  <div class="flex items-center justify-between gap-2 p-3">
+                    <button
+                      type="button"
+                      (click)="toggleArchivedPreview(arch.id)"
+                      class="spring-interact flex min-w-0 flex-1 flex-col text-left"
+                    >
+                      <span
+                        class="font-mono text-[11px] font-semibold uppercase"
+                        [style.color]="cat.colorHex"
+                      >
+                        {{ cat.shortLabel }} · {{ arch.exercises.length }} {{ i18n.t('home.exercises') }}
+                      </span>
+                      <span class="truncate font-headline text-[15px] font-bold text-on-surface">
+                        {{ arch.name }}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      (click)="restorePlan(arch.id)"
+                      class="spring-interact min-h-10 shrink-0 rounded-sm border border-primary/50 bg-primary-container px-2.5 font-mono text-[10px] font-bold text-primary uppercase hover:bg-primary hover:text-on-primary"
+                    >
+                      {{ i18n.t('stats.restorePlan') }}
+                    </button>
+                  </div>
+
+                  @if (expanded) {
+                    <div class="flex flex-col gap-1.5 border-t border-outline-variant/60 bg-surface-container/60 p-3">
+                      @for (ex of arch.exercises; track ex.id; let idx = $index) {
+                        <div class="flex items-center justify-between gap-2 font-body text-[12px]">
+                          <span class="truncate text-on-surface">
+                            0{{ idx + 1 }}. {{ ex.name }}
+                          </span>
+                          <span class="shrink-0 font-mono text-[11px] text-on-surface-variant tabular-nums">
+                            {{ ex.target_sets }}×{{ ex.target_reps }} · {{ formatRest(ex.rest_seconds) }}
+                          </span>
+                        </div>
+                      }
+                    </div>
+                  }
+                </div>
+              }
+            </div>
+          }
+        </article>
+
+        <!-- 5. Quick Access to Character & Gear + Scores -->
         <div class="grid grid-cols-2 items-stretch gap-3">
           <a
             routerLink="/character"
@@ -232,11 +441,19 @@ import { computePlayerRpgProfile } from '../shared/rpg-stats.util';
 export class StatsComponent implements OnInit {
   protected readonly workoutService = inject(WorkoutService);
   protected readonly historyService = inject(HistoryService);
+  protected readonly userPreferences = inject(UserPreferencesService);
   protected readonly i18n = inject(I18nService);
 
+  protected readonly colorPalette = CATEGORY_COLOR_PALETTE;
   protected readonly showImportModal = signal(false);
   protected readonly importSuccessMessage = signal<string | null>(null);
   protected readonly tipIndex = signal(0);
+
+  protected readonly showCategoryForm = signal(false);
+  protected readonly editingCategoryId = signal<string | null>(null);
+  protected readonly categoryLabelInput = signal('');
+  protected readonly categoryColorInput = signal<string>(CATEGORY_COLOR_PALETTE[3]);
+  protected readonly expandedArchivedId = signal<string | null>(null);
 
   protected readonly rpgProfile = computed(() =>
     computePlayerRpgProfile(
@@ -311,12 +528,54 @@ export class StatsComponent implements OnInit {
   });
 
   ngOnInit(): void {
+    void this.userPreferences.loadPreferences();
     void this.workoutService.loadWorkoutsAndHistory();
     void this.historyService.loadHistory();
   }
 
   protected cycleCoachTip(): void {
     this.tipIndex.update((i) => i + 1);
+  }
+
+  protected openNewCategoryForm(): void {
+    this.editingCategoryId.set(null);
+    this.categoryLabelInput.set('');
+    this.categoryColorInput.set(CATEGORY_COLOR_PALETTE[3]);
+    this.showCategoryForm.set(true);
+  }
+
+  protected startEditCategory(cat: WorkoutCategory): void {
+    this.editingCategoryId.set(cat.id);
+    this.categoryLabelInput.set(cat.label);
+    this.categoryColorInput.set(cat.colorHex);
+    this.showCategoryForm.set(true);
+  }
+
+  protected onCategoryLabelInput(event: Event): void {
+    this.categoryLabelInput.set((event.target as HTMLInputElement).value);
+  }
+
+  protected async saveCategory(): Promise<void> {
+    const label = this.categoryLabelInput().trim();
+    if (!label) {
+      return;
+    }
+    await this.userPreferences.upsertCategory(
+      label,
+      this.categoryColorInput(),
+      this.editingCategoryId() ?? undefined
+    );
+    this.cancelCategoryForm();
+  }
+
+  protected async deleteCategory(categoryId: string): Promise<void> {
+    await this.userPreferences.deleteCategory(categoryId);
+  }
+
+  protected cancelCategoryForm(): void {
+    this.editingCategoryId.set(null);
+    this.categoryLabelInput.set('');
+    this.showCategoryForm.set(false);
   }
 
   protected openImportModal(): void {
@@ -331,5 +590,20 @@ export class StatsComponent implements OnInit {
         : `Scheda "${created.name}" salvata su Supabase!`
     );
     void this.workoutService.loadWorkoutsAndHistory();
+  }
+
+  protected toggleArchivedPreview(workoutId: string): void {
+    this.expandedArchivedId.update((curr) =>
+      curr === workoutId ? null : workoutId
+    );
+  }
+
+  protected async restorePlan(workoutId: string): Promise<void> {
+    await this.workoutService.restoreArchivedWorkout(workoutId);
+    this.importSuccessMessage.set(this.i18n.t('stats.planRestored'));
+  }
+
+  protected formatRest(seconds: number): string {
+    return formatRestTime(seconds);
   }
 }

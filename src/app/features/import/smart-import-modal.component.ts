@@ -6,7 +6,8 @@ import {
   output,
   signal,
 } from '@angular/core';
-import { SPLIT_META, SplitType, Workout } from '../../core/models';
+import { SplitType, Workout } from '../../core/models';
+import { UserPreferencesService } from '../../core/services/user-preferences.service';
 import { I18nService } from '../shared/i18n.service';
 import {
   ImportedExerciseDraft,
@@ -157,30 +158,27 @@ import {
               />
             </div>
 
-            <!-- Split Selector Pills -->
+            <!-- Split Selector Pills (Built-in + Custom Categories) -->
             <div>
               <span class="block font-mono text-[11px] font-semibold tracking-wider text-on-surface-variant uppercase">
                 {{ i18n.t('import.split') }}
               </span>
-              <div class="mt-1.5 grid grid-cols-3 gap-2">
-                @for (split of splitOptions; track split) {
-                  @let selected = draft().split_type === split;
+              <div class="mt-1.5 flex flex-wrap gap-2">
+                @for (cat of userPreferences.categories(); track cat.id) {
+                  @let selected = draft().split_type === cat.id;
                   <button
                     type="button"
-                    [attr.data-split]="split"
-                    (click)="setSplitType(split)"
-                    class="spring-interact min-h-12 rounded-sm border font-mono text-[11px] font-bold tracking-wider uppercase"
+                    (click)="setSplitType(cat.id)"
+                    class="spring-interact min-h-11 rounded-sm border px-3 font-mono text-[11px] font-bold tracking-wider uppercase"
                     [style.background-color]="
-                      selected ? 'var(--accent)' : 'rgba(11, 14, 23, 0.9)'
+                      selected ? cat.colorHex : 'rgba(11, 14, 23, 0.9)'
                     "
                     [style.border-color]="
-                      selected ? 'transparent' : 'var(--accent-border)'
+                      selected ? 'transparent' : userPreferences.hexToRgba(cat.colorHex, 0.55)
                     "
-                    [style.color]="
-                      selected ? 'var(--accent-contrast)' : 'var(--accent)'
-                    "
+                    [style.color]="selected ? '#05070D' : cat.colorHex"
                   >
-                    {{ splitLabel(split) }}
+                    {{ cat.shortLabel }}
                   </button>
                 }
               </div>
@@ -197,6 +195,46 @@ import {
                 placeholder="Es. Focus petto e dorso"
                 class="mt-1 min-h-12 w-full rounded-sm border border-outline-variant bg-surface-container-low px-3 font-body text-[13px] text-on-surface outline-none focus:border-primary"
               />
+            </div>
+
+            <!-- Replace vs Append Plan Mode -->
+            <div>
+              <span class="block font-mono text-[11px] font-semibold tracking-wider text-on-surface-variant uppercase">
+                {{ i18n.t('import.modeLabel') }}
+              </span>
+              <div class="mt-1.5 flex flex-col gap-1.5">
+                <button
+                  type="button"
+                  (click)="replaceCurrentPlan.set(true)"
+                  class="spring-interact flex min-h-11 items-center gap-2.5 rounded-sm border px-3 py-2 text-left font-body text-[12px] font-bold"
+                  [class]="
+                    replaceCurrentPlan()
+                      ? 'border-primary bg-primary-container/70 text-primary'
+                      : 'border-outline-variant bg-surface-container-low text-on-surface-variant'
+                  "
+                >
+                  <span class="material-symbols-outlined text-[18px]" aria-hidden="true">
+                    {{ replaceCurrentPlan() ? 'radio_button_checked' : 'radio_button_unchecked' }}
+                  </span>
+                  <span>{{ i18n.t('import.replaceCurrent') }}</span>
+                </button>
+
+                <button
+                  type="button"
+                  (click)="replaceCurrentPlan.set(false)"
+                  class="spring-interact flex min-h-11 items-center gap-2.5 rounded-sm border px-3 py-2 text-left font-body text-[12px] font-bold"
+                  [class]="
+                    !replaceCurrentPlan()
+                      ? 'border-secondary bg-secondary-container/60 text-secondary'
+                      : 'border-outline-variant bg-surface-container-low text-on-surface-variant'
+                  "
+                >
+                  <span class="material-symbols-outlined text-[18px]" aria-hidden="true">
+                    {{ !replaceCurrentPlan() ? 'radio_button_checked' : 'radio_button_unchecked' }}
+                  </span>
+                  <span>{{ i18n.t('import.appendCurrent') }}</span>
+                </button>
+              </div>
             </div>
           </div>
 
@@ -314,18 +352,19 @@ import {
 export class SmartImportModalComponent {
   private readonly importService = inject(PlanImportService);
   private readonly destroyRef = inject(DestroyRef);
+  protected readonly userPreferences = inject(UserPreferencesService);
   protected readonly i18n = inject(I18nService);
 
   readonly closed = output<void>();
   readonly imported = output<Workout>();
 
-  protected readonly splitOptions: SplitType[] = ['UPPER', 'LOWER', 'FULL_BODY'];
   protected readonly showPasteArea = signal(false);
   protected readonly pasteText = signal('');
   protected readonly infoMessage = signal<string | null>(null);
   protected readonly errorMessage = signal<string | null>(null);
   protected readonly previewImageUrl = signal<string | null>(null);
   protected readonly isSaving = signal(false);
+  protected readonly replaceCurrentPlan = signal(true);
 
   protected readonly draft = signal<ImportedWorkoutDraft>({
     name: 'Nuova Scheda',
@@ -336,10 +375,7 @@ export class SmartImportModalComponent {
 
   constructor() {
     this.destroyRef.onDestroy(() => this.revokePreviewUrl());
-  }
-
-  protected splitLabel(split: SplitType): string {
-    return SPLIT_META[split].shortLabel;
+    void this.userPreferences.loadPreferences();
   }
 
   protected closeModal(): void {
@@ -474,7 +510,9 @@ export class SmartImportModalComponent {
     this.errorMessage.set(null);
 
     try {
-      const created = await this.importService.saveImportedWorkout(this.draft());
+      const created = await this.importService.saveImportedWorkout(this.draft(), {
+        replaceCurrentPlan: this.replaceCurrentPlan(),
+      });
       this.revokePreviewUrl();
       this.imported.emit(created);
     } catch (err) {

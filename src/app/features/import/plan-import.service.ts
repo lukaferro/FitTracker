@@ -26,6 +26,10 @@ export interface ParseFileResult {
   infoMessage: string;
 }
 
+export interface SaveImportedWorkoutOptions {
+  replaceCurrentPlan?: boolean;
+}
+
 @Injectable({
   providedIn: 'root',
 })
@@ -182,7 +186,10 @@ export class PlanImportService {
     };
   }
 
-  async saveImportedWorkout(draft: ImportedWorkoutDraft): Promise<Workout> {
+  async saveImportedWorkout(
+    draft: ImportedWorkoutDraft,
+    options: SaveImportedWorkoutOptions = {}
+  ): Promise<Workout> {
     const cleanName = draft.name.trim();
     if (!cleanName) {
       throw new Error('Inserisci il nome della scheda.');
@@ -195,20 +202,36 @@ export class PlanImportService {
       throw new Error('Aggiungi almeno un esercizio valido.');
     }
 
-    const { data: existingWorkouts, error: orderError } = await this.supabase
-      .from('workouts')
-      .select('order_index')
-      .order('order_index', { ascending: false })
-      .limit(1);
+    const replaceCurrentPlan = options.replaceCurrentPlan === true;
+    let nextOrderIndex = 1;
 
-    if (orderError) {
-      throw orderError;
+    if (replaceCurrentPlan) {
+      const { error: archiveError } = await this.supabase
+        .from('workouts')
+        .update({ is_active: false })
+        .eq('is_active', true);
+
+      if (archiveError) {
+        throw archiveError;
+      }
+    } else {
+      const { data: existingWorkouts, error: orderError } = await this.supabase
+        .from('workouts')
+        .select('order_index')
+        .eq('is_active', true)
+        .order('order_index', { ascending: false })
+        .limit(1);
+
+      if (orderError) {
+        throw orderError;
+      }
+
+      const maxOrder =
+        existingWorkouts && existingWorkouts.length > 0
+          ? (existingWorkouts[0] as { order_index: number }).order_index
+          : 0;
+      nextOrderIndex = maxOrder + 1;
     }
-
-    const maxOrder =
-      existingWorkouts && existingWorkouts.length > 0
-        ? (existingWorkouts[0] as { order_index: number }).order_index
-        : 0;
 
     const { data: createdWorkout, error: workoutError } = await this.supabase
       .from('workouts')
@@ -216,7 +239,7 @@ export class PlanImportService {
         name: cleanName,
         description: draft.description.trim() || null,
         split_type: draft.split_type,
-        order_index: maxOrder + 1,
+        order_index: nextOrderIndex,
         is_active: true,
       })
       .select()

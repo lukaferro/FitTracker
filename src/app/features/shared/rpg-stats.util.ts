@@ -141,31 +141,55 @@ export function computePlayerRpgProfile(
 
   const roundedVolumeKg = Math.round(totalVolumeKg);
 
+  // Gradual, realistic XP & progressive level thresholds (500, 750, 1000, ...)
   const totalXp =
-    totalSessions * 250 +
-    Math.floor(roundedVolumeKg / 50) +
-    totalWorkingSets * 10;
+    totalSessions * 120 +
+    Math.floor(roundedVolumeKg / 100) +
+    totalWorkingSets * 8;
 
-  const level = Math.max(1, Math.floor(totalXp / 1000) + 1);
-  const xpInLevel = totalXp % 1000;
-  const xpToNextLevel = 1000 - xpInLevel;
-  const xpPercent = Math.round((xpInLevel / 1000) * 100);
+  let level = 1;
+  let remainingXp = totalXp;
+  let threshold = 500;
+  while (remainingXp >= threshold) {
+    remainingXp -= threshold;
+    level += 1;
+    threshold = 500 + (level - 1) * 250;
+  }
 
-  const str = clampStat(Math.round((bestEstimated1Rm / 180) * 99));
+  const xpInLevel = remainingXp;
+  const xpToNextLevel = threshold - xpInLevel;
+  const xpPercent = Math.round((xpInLevel / threshold) * 100);
+
+  // Sub-linear curves tied to real working-set 1RM, volume, tempo, and weekly HP
+  const str =
+    bestEstimated1Rm <= 0
+      ? 0
+      : clampStat(Math.round(Math.pow(bestEstimated1Rm / 220, 0.85) * 99));
+
   const end = clampStat(
     Math.round(
-      Math.min(65, (roundedVolumeKg / 50000) * 65) +
-        Math.min(34, (totalWorkingSets / 200) * 34)
+      Math.min(60, Math.sqrt(roundedVolumeKg / 120000) * 60) +
+        Math.min(39, Math.sqrt(totalWorkingSets / 400) * 39)
     )
   );
-  const agi = clampStat(highRepWorkingSets * 2 + cardioHits * 8);
+
+  const rawAgi = highRepWorkingSets * 2.5 + cardioHits * 10;
+  const agi =
+    rawAgi <= 0
+      ? 0
+      : clampStat(Math.round(Math.sqrt(rawAgi / 180) * 99));
 
   const clampedWeekly = Math.max(0, sessionsLast7Days);
   const weeklyRatio = Math.min(1, clampedWeekly / Math.max(1, weeklyTarget));
   const vit =
     clampedWeekly === 0 && totalSessions === 0
       ? 0
-      : clampStat(Math.round(weeklyRatio * 75 + Math.min(24, totalSessions * 2)));
+      : clampStat(
+          Math.round(
+            weeklyRatio * 65 +
+              Math.min(34, Math.sqrt(totalSessions / 30) * 34)
+          )
+        );
 
   return {
     level,

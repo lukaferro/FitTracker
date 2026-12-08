@@ -11,6 +11,7 @@ import {
   ActiveSetRow,
   Exercise,
   ExerciseHistorySummary,
+  formatRestTime,
 } from '../../core/models';
 import { I18nService } from '../shared/i18n.service';
 
@@ -67,7 +68,7 @@ export interface SetFieldChangeEvent {
             {{ exercise().target_reps }}
           </span>
           <span class="font-mono text-[10px] font-medium text-on-surface-variant tabular-nums">
-            {{ i18n.t('workout.rest') }} {{ exercise().rest_seconds }}S
+            {{ i18n.t('workout.rest') }} {{ formatRest(exercise().rest_seconds) }}
           </span>
         </div>
       </header>
@@ -307,6 +308,10 @@ export class ExerciseCardComponent {
 
   protected paddedSet(num: number): string {
     return String(num).padStart(2, '0');
+  }
+
+  protected formatRest(seconds: number): string {
+    return formatRestTime(seconds);
   }
 
   protected onWeightInput(row: ActiveSetRow, event: Event): void {

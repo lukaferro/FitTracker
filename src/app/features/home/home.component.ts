@@ -8,11 +8,13 @@ import {
 } from '@angular/core';
 import { Router } from '@angular/router';
 import {
-  SPLIT_META,
+  formatRestTime,
   SplitType,
   Workout,
+  WorkoutCategory,
   WorkoutWithExercises,
 } from '../../core/models';
+import { UserPreferencesService } from '../../core/services/user-preferences.service';
 import { WorkoutService } from '../../core/services/workout.service';
 import { HistoryService } from '../history/history.service';
 import { SmartImportModalComponent } from '../import/smart-import-modal.component';
@@ -25,6 +27,7 @@ import {
 } from '../shared/rpg-stats.util';
 
 const WEEKLY_SESSION_TARGET = 3;
+const GHOST_SESSION_THRESHOLD_MS = 4 * 60 * 60 * 1000;
 
 @Component({
   selector: 'app-home',
@@ -73,40 +76,97 @@ const WEEKLY_SESSION_TARGET = 3;
           </div>
         }
 
-        <!-- Active Mission Resume Banner -->
+        <!-- Ghost Session Alert (> 4 hours open) OR Active Mission Resume Banner -->
         @if (activeWorkout(); as inProgress) {
-          <section
-            [attr.data-split]="inProgress.split_type"
-            class="flex items-center justify-between gap-3 rounded-md border border-primary/60 bg-surface-container/85 p-3.5 shadow-[0_0_24px_rgba(6,182,212,0.18)] backdrop-blur-md"
-          >
-            <div class="min-w-0">
-              <div class="flex items-center gap-2">
-                <span
-                  class="h-2 w-2 rounded-full bg-primary animate-pulse shadow-[0_0_8px_#06B6D4]"
-                ></span>
-                <span
-                  class="font-label text-[11px] tracking-wider text-primary uppercase"
-                >
-                  {{ i18n.t('home.activeMission') }}
-                </span>
-              </div>
-              <p class="mt-0.5 truncate font-headline text-[16px] font-bold text-on-surface">
-                {{ inProgress.name }}
-              </p>
-              <p class="font-mono text-[12px] text-on-surface-variant tabular-nums">
-                {{ i18n.t('home.started') }}
-                {{ formatSessionTime(workoutService.activeSession()?.started_at) }}
-              </p>
-            </div>
-
-            <button
-              type="button"
-              (click)="openWorkout(inProgress.id)"
-              class="spring-interact min-h-12 shrink-0 rounded-sm bg-primary px-4 font-label text-[12px] font-bold tracking-wider text-on-primary uppercase shadow-[0_0_18px_rgba(6,182,212,0.4)] hover:bg-on-primary-container"
+          @if (isGhostSession()) {
+            <section
+              class="flex flex-col gap-3 rounded-md border border-secondary bg-surface-container/90 p-4 shadow-[0_0_24px_rgba(245,158,11,0.22)] backdrop-blur-md"
             >
-              {{ i18n.t('home.resume') }}
-            </button>
-          </section>
+              <div class="flex items-start gap-2.5">
+                <span
+                  class="material-symbols-outlined mt-0.5 shrink-0 text-[20px] text-secondary"
+                  aria-hidden="true"
+                >
+                  schedule
+                </span>
+                <div class="min-w-0 flex-1">
+                  <span class="font-label text-[11px] tracking-wider text-secondary uppercase">
+                    {{ i18n.t('home.ghostTitle') }}
+                  </span>
+                  <p class="mt-0.5 truncate font-headline text-[16px] font-bold text-on-surface">
+                    {{ inProgress.name }} · {{ ghostElapsedLabel() }}
+                  </p>
+                  <p class="mt-0.5 font-body text-[12px] text-on-surface-variant">
+                    {{ i18n.t('home.ghostDesc') }}
+                  </p>
+                </div>
+              </div>
+
+              <div class="grid grid-cols-3 gap-2">
+                <button
+                  type="button"
+                  [disabled]="ghostActionBusy()"
+                  (click)="completeGhostSession()"
+                  class="spring-interact min-h-11 rounded-sm bg-tertiary px-2 font-mono text-[11px] font-bold text-on-tertiary uppercase disabled:opacity-50"
+                >
+                  {{ i18n.t('home.ghostComplete') }}
+                </button>
+                <button
+                  type="button"
+                  [disabled]="ghostActionBusy()"
+                  (click)="resetGhostSessionTimer(inProgress.id)"
+                  class="spring-interact min-h-11 rounded-sm border border-primary/60 bg-primary-container px-2 font-mono text-[11px] font-bold text-primary uppercase disabled:opacity-50"
+                >
+                  {{ i18n.t('home.ghostReset') }}
+                </button>
+                <button
+                  type="button"
+                  [disabled]="ghostActionBusy()"
+                  (click)="discardGhostSession()"
+                  class="spring-interact min-h-11 rounded-sm border border-error/60 bg-on-error/60 px-2 font-mono text-[11px] font-bold text-error uppercase disabled:opacity-50"
+                >
+                  {{ i18n.t('home.ghostDiscard') }}
+                </button>
+              </div>
+            </section>
+          } @else {
+            <section
+              class="flex items-center justify-between gap-3 rounded-md border bg-surface-container/85 p-3.5 backdrop-blur-md"
+              [style.border-color]="categoryBorder(inProgress.split_type)"
+              [style.box-shadow]="categoryGlow(inProgress.split_type)"
+            >
+              <div class="min-w-0">
+                <div class="flex items-center gap-2">
+                  <span
+                    class="h-2 w-2 rounded-full animate-pulse"
+                    [style.background-color]="categoryColor(inProgress.split_type)"
+                  ></span>
+                  <span
+                    class="font-label text-[11px] tracking-wider uppercase"
+                    [style.color]="categoryColor(inProgress.split_type)"
+                  >
+                    {{ i18n.t('home.activeMission') }}
+                  </span>
+                </div>
+                <p class="mt-0.5 truncate font-headline text-[16px] font-bold text-on-surface">
+                  {{ inProgress.name }}
+                </p>
+                <p class="font-mono text-[12px] text-on-surface-variant tabular-nums">
+                  {{ i18n.t('home.started') }}
+                  {{ formatSessionTime(workoutService.activeSession()?.started_at) }}
+                </p>
+              </div>
+
+              <button
+                type="button"
+                (click)="openWorkout(inProgress.id)"
+                class="spring-interact min-h-12 shrink-0 rounded-sm px-4 font-label text-[12px] font-bold tracking-wider text-on-primary uppercase"
+                [style.background-color]="categoryColor(inProgress.split_type)"
+              >
+                {{ i18n.t('home.resume') }}
+              </button>
+            </section>
+          }
         }
 
         <!-- Error Banner -->
@@ -229,23 +289,30 @@ const WEEKLY_SESSION_TARGET = 3;
             </div>
           </article>
 
-          <!-- 2. Bold 'INSERT COIN / START MISSION' Hero Card + Daily Split Switcher -->
+          <!-- 2. Bold 'INSERT COIN / START MISSION' Hero Card + Daily Split Switcher + Cartridge Preview -->
           @if (activeHeroWorkout(); as hero) {
             @let heroInProgress = workoutService.activeSession()?.workout_id === hero.id;
+            @let heroCat = getCategoryMeta(hero.split_type);
             <article
-              [attr.data-split]="hero.split_type"
-              class="relative flex w-full flex-col gap-4 overflow-hidden rounded-md border border-primary/50 border-t-on-primary-container/70 bg-surface-container/85 p-5 shadow-[0_0_32px_rgba(6,182,212,0.18)] backdrop-blur-md"
+              class="relative flex w-full flex-col gap-4 overflow-hidden rounded-md border bg-surface-container/85 p-5 backdrop-blur-md"
+              [style.border-color]="categoryBorder(hero.split_type)"
+              [style.box-shadow]="categoryGlow(hero.split_type)"
             >
-              <!-- Top arcade cabinet accent bar -->
+              <!-- Top arcade cabinet accent bar in category color -->
               <div
-                class="absolute top-0 right-0 left-0 h-1 bg-primary shadow-[0_0_12px_rgba(6,182,212,0.9)]"
+                class="absolute top-0 right-0 left-0 h-1"
+                [style.background-color]="heroCat.colorHex"
+                [style.box-shadow]="'0 0 12px ' + heroCat.colorHex"
                 aria-hidden="true"
               ></div>
 
               <header class="flex items-start justify-between gap-3">
                 <div class="flex min-w-0 flex-col gap-1">
-                  <span class="font-label text-[12px] tracking-wider text-secondary uppercase">
-                    {{ i18n.t('home.insertCoin') }} · {{ getSplitShortLabel(hero.split_type) }}
+                  <span
+                    class="font-label text-[12px] tracking-wider uppercase"
+                    [style.color]="heroCat.colorHex"
+                  >
+                    {{ i18n.t('home.insertCoin') }} · {{ heroCat.shortLabel }}
                   </span>
                   <h2 class="font-headline text-[18px] leading-6 font-bold text-on-surface">
                     {{ hero.name }}
@@ -265,24 +332,37 @@ const WEEKLY_SESSION_TARGET = 3;
                     +{{ estimateXp(hero) }} XP
                   </span>
 
-                  @if (workoutService.workouts().length > 1) {
+                  <div class="flex items-center gap-1.5">
                     <button
                       type="button"
-                      (click)="showSplitSwitcher.set(!showSplitSwitcher())"
-                      class="spring-interact inline-flex min-h-8 items-center gap-1 rounded-sm border border-outline-variant bg-surface-container-low px-2 py-1 font-mono text-[10px] font-semibold tracking-wider text-primary uppercase hover:border-primary"
+                      (click)="openPreview(hero)"
+                      class="spring-interact inline-flex min-h-8 items-center gap-1 rounded-sm border border-outline-variant bg-surface-container-low px-2 py-1 font-mono text-[10px] font-semibold tracking-wider text-on-surface uppercase hover:border-primary hover:text-primary"
                     >
                       <span class="material-symbols-outlined text-[14px]" aria-hidden="true">
-                        swap_horiz
+                        visibility
                       </span>
-                      <span>
-                        {{
-                          showSplitSwitcher()
-                            ? i18n.t('home.closeSwitcher')
-                            : i18n.t('home.switchSplit')
-                        }}
-                      </span>
+                      <span>{{ i18n.t('home.previewBtn') }}</span>
                     </button>
-                  }
+
+                    @if (workoutService.workouts().length > 1) {
+                      <button
+                        type="button"
+                        (click)="showSplitSwitcher.set(!showSplitSwitcher())"
+                        class="spring-interact inline-flex min-h-8 items-center gap-1 rounded-sm border border-outline-variant bg-surface-container-low px-2 py-1 font-mono text-[10px] font-semibold tracking-wider text-primary uppercase hover:border-primary"
+                      >
+                        <span class="material-symbols-outlined text-[14px]" aria-hidden="true">
+                          swap_horiz
+                        </span>
+                        <span>
+                          {{
+                            showSplitSwitcher()
+                              ? i18n.t('home.closeSwitcher')
+                              : i18n.t('home.switchSplit')
+                          }}
+                        </span>
+                      </button>
+                    }
+                  </div>
                 </div>
               </header>
 
@@ -310,18 +390,23 @@ const WEEKLY_SESSION_TARGET = 3;
                     @for (w of workoutService.workouts(); track w.id) {
                       @let isChosen = hero.id === w.id;
                       @let isRec = workoutService.recommendedWorkoutId() === w.id;
+                      @let cat = getCategoryMeta(w.split_type);
                       <button
                         type="button"
                         (click)="selectSplit(w.id)"
                         class="spring-interact flex min-h-10 items-center gap-1.5 rounded-sm border px-2.5 py-1.5 font-mono text-[11px] font-bold uppercase"
-                        [class]="
-                          isChosen
-                            ? 'border-primary bg-primary-container text-primary'
-                            : 'border-outline-variant bg-surface-container text-on-surface-variant hover:border-primary/60 hover:text-on-surface'
+                        [style.border-color]="isChosen ? cat.colorHex : 'rgba(46,48,56,0.9)'"
+                        [style.background-color]="
+                          isChosen ? userPreferences.hexToRgba(cat.colorHex, 0.18) : '#111624'
                         "
+                        [style.color]="isChosen ? cat.colorHex : '#A9ABB4'"
                       >
-                        <span>{{ getSplitShortLabel(w.split_type) }}</span>
-                        <span class="font-body text-[11px] font-normal normal-case">
+                        <span
+                          class="h-2 w-2 rounded-full"
+                          [style.background-color]="cat.colorHex"
+                        ></span>
+                        <span>{{ cat.shortLabel }}</span>
+                        <span class="font-body text-[11px] font-normal text-on-surface normal-case">
                           · {{ w.name }}
                         </span>
                         @if (isRec) {
@@ -342,7 +427,10 @@ const WEEKLY_SESSION_TARGET = 3;
                     <div
                       class="flex flex-col gap-1 rounded-sm border border-outline-variant/80 bg-surface-container-low/90 p-2"
                     >
-                      <span class="font-mono text-[12px] font-semibold text-primary uppercase tabular-nums">
+                      <span
+                        class="font-mono text-[12px] font-semibold uppercase tabular-nums"
+                        [style.color]="heroCat.colorHex"
+                      >
                         0{{ i + 1 }}
                       </span>
                       <span class="line-clamp-1 font-body text-[12px] font-bold text-on-surface">
@@ -360,7 +448,9 @@ const WEEKLY_SESSION_TARGET = 3;
                 <button
                   type="button"
                   (click)="openWorkout(hero.id)"
-                  class="spring-interact flex min-h-12 w-full items-center justify-center gap-2 rounded-sm bg-primary px-6 py-3 font-label text-[13px] font-bold tracking-wider text-on-primary uppercase shadow-[0_0_24px_rgba(6,182,212,0.4)] hover:bg-on-primary-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                  class="spring-interact flex min-h-12 w-full items-center justify-center gap-2 rounded-sm px-6 py-3 font-label text-[13px] font-bold tracking-wider text-on-primary uppercase focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                  [style.background-color]="heroCat.colorHex"
+                  [style.box-shadow]="'0 0 24px ' + userPreferences.hexToRgba(heroCat.colorHex, 0.42)"
                 >
                   <span
                     class="material-symbols-outlined text-[18px]"
@@ -414,48 +504,58 @@ const WEEKLY_SESSION_TARGET = 3;
 
               <div class="grid grid-cols-2 items-stretch gap-3">
                 @for (workout of otherWorkouts(); track workout.id; let idx = $index) {
-                  @let isMagenta = idx % 2 === 1;
                   @let isInProgress = workoutService.activeSession()?.workout_id === workout.id;
-                  <button
-                    type="button"
-                    (click)="openWorkout(workout.id)"
-                    [attr.data-split]="workout.split_type"
-                    class="spring-interact relative flex h-full min-h-12 flex-col justify-between gap-3 overflow-hidden rounded-md bg-surface-container/80 p-4 text-left backdrop-blur-md focus-visible:outline-none"
-                    [class]="
-                      isMagenta
-                        ? 'border border-accent-magenta/40 border-t-accent-magenta/80 hover:border-accent-magenta focus-visible:ring-2 focus-visible:ring-accent-magenta'
-                        : 'border border-secondary/40 border-t-secondary/80 hover:border-secondary focus-visible:ring-2 focus-visible:ring-secondary'
-                    "
+                  @let cat = getCategoryMeta(workout.split_type);
+                  <article
+                    class="relative flex h-full flex-col justify-between gap-2.5 overflow-hidden rounded-md border bg-surface-container/80 p-3.5 backdrop-blur-md"
+                    [style.border-color]="userPreferences.hexToRgba(cat.colorHex, 0.45)"
+                    [style.border-top-color]="cat.colorHex"
                   >
-                    <div class="flex w-full items-center justify-between gap-2">
+                    <div class="flex w-full items-center justify-between gap-1.5">
                       <span
-                        class="font-mono text-[12px] font-semibold uppercase"
-                        [class]="isMagenta ? 'text-accent-magenta' : 'text-secondary'"
+                        class="truncate font-mono text-[11px] font-semibold uppercase"
+                        [style.color]="cat.colorHex"
                       >
                         {{
                           isInProgress
                             ? i18n.t('home.live')
-                            : 'CART-' + cartCode(idx)
+                            : cat.shortLabel
                         }}
                       </span>
+                      <button
+                        type="button"
+                        (click)="openPreview(workout)"
+                        [attr.aria-label]="i18n.t('home.previewBtn') + ' ' + workout.name"
+                        class="spring-interact inline-flex min-h-8 min-w-8 items-center justify-center rounded-sm border border-outline-variant/80 bg-surface-container-low text-on-surface-variant hover:border-primary hover:text-primary"
+                      >
+                        <span class="material-symbols-outlined text-[15px]" aria-hidden="true">
+                          visibility
+                        </span>
+                      </button>
+                    </div>
+
+                    <button
+                      type="button"
+                      (click)="openWorkout(workout.id)"
+                      class="spring-interact flex flex-1 flex-col justify-between gap-2 text-left"
+                    >
+                      <div class="flex flex-col gap-1">
+                        <h3 class="line-clamp-2 font-headline text-[15px] leading-5 font-bold text-on-surface">
+                          {{ workout.name }}
+                        </h3>
+                        <p class="line-clamp-1 font-body text-[12px] text-on-surface-variant">
+                          {{ workout.exercises.length }} ex ·
+                          {{ getUniqueMuscleGroups(workout).slice(0, 2).join(' & ') || cat.label }}
+                        </p>
+                      </div>
                       <span
-                        class="font-mono text-[12px] font-semibold tabular-nums"
-                        [class]="isMagenta ? 'text-accent-magenta' : 'text-secondary'"
+                        class="font-mono text-[11px] font-semibold tabular-nums"
+                        [style.color]="cat.colorHex"
                       >
                         +{{ estimateXp(workout) }} XP
                       </span>
-                    </div>
-
-                    <div class="flex flex-col gap-1">
-                      <h3 class="line-clamp-2 font-headline text-[16px] leading-5 font-bold text-on-surface">
-                        {{ workout.name }}
-                      </h3>
-                      <p class="line-clamp-1 font-body text-[12px] text-on-surface-variant">
-                        {{ workout.exercises.length }} ex ·
-                        {{ getUniqueMuscleGroups(workout).slice(0, 2).join(' & ') || getSplitShortLabel(workout.split_type) }}
-                      </p>
-                    </div>
-                  </button>
+                    </button>
+                  </article>
                 }
               </div>
             </section>
@@ -484,6 +584,115 @@ const WEEKLY_SESSION_TARGET = 3;
 
       <app-hud-bottom-nav />
 
+      <!-- Cartridge Preview Detailed Sheet Modal -->
+      @if (previewWorkout(); as preview) {
+        @let previewCat = getCategoryMeta(preview.split_type);
+        <div
+          class="fixed inset-0 z-50 flex items-end justify-center bg-black/80 p-3 backdrop-blur-md sm:items-center"
+        >
+          <article
+            role="dialog"
+            aria-labelledby="cartridge-preview-title"
+            class="flex max-h-[88dvh] w-full max-w-md flex-col overflow-hidden rounded-md border bg-surface-container/95 shadow-[0_0_36px_rgba(6,182,212,0.24)]"
+            [style.border-color]="previewCat.colorHex"
+          >
+            <header class="flex items-start justify-between gap-3 border-b border-outline-variant/80 px-4 py-3.5">
+              <div class="min-w-0">
+                <div class="flex items-center gap-2">
+                  <span class="font-label text-[11px] uppercase" [style.color]="previewCat.colorHex">
+                    {{ i18n.t('home.previewTitle') }}
+                  </span>
+                  <span
+                    class="rounded-sm border px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase"
+                    [style.border-color]="previewCat.colorHex"
+                    [style.color]="previewCat.colorHex"
+                    [style.background-color]="userPreferences.hexToRgba(previewCat.colorHex, 0.14)"
+                  >
+                    {{ previewCat.shortLabel }}
+                  </span>
+                </div>
+                <h2
+                  id="cartridge-preview-title"
+                  class="mt-1 truncate font-headline text-[18px] font-bold text-on-surface"
+                >
+                  {{ preview.name }}
+                </h2>
+                @if (preview.description) {
+                  <p class="mt-0.5 font-body text-[12px] text-on-surface-variant">
+                    {{ preview.description }}
+                  </p>
+                }
+              </div>
+
+              <button
+                type="button"
+                (click)="closePreview()"
+                [attr.aria-label]="i18n.t('home.closePreview')"
+                class="spring-interact inline-flex min-h-11 min-w-11 items-center justify-center rounded-sm border border-outline-variant bg-surface-container-low text-on-surface"
+              >
+                <span class="material-symbols-outlined text-[20px]" aria-hidden="true">
+                  close
+                </span>
+              </button>
+            </header>
+
+            <div class="flex flex-1 flex-col gap-2 overflow-y-auto px-4 py-3.5">
+              @for (ex of preview.exercises; track ex.id; let idx = $index) {
+                <div
+                  class="flex flex-col gap-1 rounded-sm border border-outline-variant/80 bg-surface-container-low/90 p-3"
+                >
+                  <div class="flex items-start justify-between gap-2">
+                    <div class="min-w-0">
+                      <span
+                        class="font-mono text-[11px] font-semibold uppercase"
+                        [style.color]="previewCat.colorHex"
+                      >
+                        0{{ idx + 1 }} · {{ ex.muscle_group }}
+                      </span>
+                      <h3 class="font-headline text-[15px] font-bold text-on-surface">
+                        {{ ex.name }}
+                      </h3>
+                    </div>
+
+                    <div class="flex shrink-0 flex-col items-end">
+                      <span class="font-mono text-[13px] font-bold text-on-surface tabular-nums">
+                        {{ ex.target_sets }} × {{ ex.target_reps }}
+                      </span>
+                      <span class="font-mono text-[10px] text-secondary tabular-nums">
+                        {{ i18n.t('home.previewRest') }} {{ formatRest(ex.rest_seconds) }}
+                      </span>
+                    </div>
+                  </div>
+                  @if (ex.notes) {
+                    <p class="font-body text-[12px] text-on-surface-variant">
+                      {{ ex.notes }}
+                    </p>
+                  }
+                </div>
+              }
+            </div>
+
+            <footer class="flex gap-2 border-t border-outline-variant/80 bg-surface-container-low/95 px-4 py-3">
+              <button
+                type="button"
+                (click)="closePreview()"
+                class="spring-interact min-h-12 rounded-sm border border-outline-variant bg-surface-container px-4 font-label text-[12px] text-on-surface-variant uppercase"
+              >
+                {{ i18n.t('home.closePreview') }}
+              </button>
+              <button
+                type="button"
+                (click)="startFromPreview(preview.id)"
+                class="spring-interact min-h-12 flex-1 rounded-sm px-4 font-label text-[12px] font-bold tracking-wider text-on-primary uppercase"
+                [style.background-color]="previewCat.colorHex"
+              >
+                {{ i18n.t('home.startMission') }}
+              </button>
+            </footer>
+          </article>
+        </div>
+      }
+
       @if (showImportModal()) {
         <app-smart-import-modal
           (closed)="showImportModal.set(false)"
@@ -496,6 +705,7 @@ const WEEKLY_SESSION_TARGET = 3;
 export class HomeComponent implements OnInit {
   protected readonly workoutService = inject(WorkoutService);
   protected readonly historyService = inject(HistoryService);
+  protected readonly userPreferences = inject(UserPreferencesService);
   protected readonly i18n = inject(I18nService);
   private readonly router = inject(Router);
 
@@ -506,6 +716,8 @@ export class HomeComponent implements OnInit {
   protected readonly importSuccessMessage = signal<string | null>(null);
   protected readonly selectedWorkoutId = signal<string | null>(null);
   protected readonly showSplitSwitcher = signal(false);
+  protected readonly previewWorkout = signal<WorkoutWithExercises | null>(null);
+  protected readonly ghostActionBusy = signal(false);
 
   protected readonly rpgProfile = computed(() =>
     computePlayerRpgProfile(
@@ -587,6 +799,31 @@ export class HomeComponent implements OnInit {
     );
   });
 
+  protected readonly isGhostSession = computed<boolean>(() => {
+    const session = this.workoutService.activeSession();
+    if (!session || session.completed_at) {
+      return false;
+    }
+    const startedMs = Date.parse(session.started_at);
+    if (!Number.isFinite(startedMs)) {
+      return false;
+    }
+    return Date.now() - startedMs > GHOST_SESSION_THRESHOLD_MS;
+  });
+
+  protected readonly ghostElapsedLabel = computed<string>(() => {
+    const session = this.workoutService.activeSession();
+    if (!session) {
+      return '';
+    }
+    const startedMs = Date.parse(session.started_at);
+    if (!Number.isFinite(startedMs)) {
+      return '';
+    }
+    const totalHours = Math.max(4, Math.floor((Date.now() - startedMs) / 3_600_000));
+    return `${totalHours}h+`;
+  });
+
   protected readonly lastSessionLabel = computed<string>(() => {
     const last = this.workoutService.lastCompletedSession();
     if (!last?.completed_at) {
@@ -602,16 +839,18 @@ export class HomeComponent implements OnInit {
       month: 'short',
     });
     return workout
-      ? `${this.i18n.t('home.lastPrefix')}: ${SPLIT_META[workout.split_type].shortLabel} (${formatted})`
+      ? `${this.i18n.t('home.lastPrefix')}: ${this.getCategoryMeta(workout.split_type).shortLabel} (${formatted})`
       : `${this.i18n.t('home.lastSessionPrefix')}: ${formatted}`;
   });
 
   ngOnInit(): void {
+    void this.userPreferences.loadPreferences();
     void this.workoutService.loadWorkoutsAndHistory();
     void this.historyService.loadHistory();
   }
 
   protected reload(): void {
+    void this.userPreferences.loadPreferences(true);
     void this.workoutService.loadWorkoutsAndHistory();
     void this.historyService.loadHistory();
   }
@@ -626,8 +865,60 @@ export class HomeComponent implements OnInit {
     this.showSplitSwitcher.set(false);
   }
 
+  protected openPreview(workout: WorkoutWithExercises): void {
+    this.previewWorkout.set(workout);
+  }
+
+  protected closePreview(): void {
+    this.previewWorkout.set(null);
+  }
+
+  protected startFromPreview(workoutId: string): void {
+    this.previewWorkout.set(null);
+    this.openWorkout(workoutId);
+  }
+
   protected openWorkout(workoutId: string): void {
     void this.router.navigate(['/workout', workoutId]);
+  }
+
+  protected async completeGhostSession(): Promise<void> {
+    if (this.ghostActionBusy()) {
+      return;
+    }
+    this.ghostActionBusy.set(true);
+    try {
+      await this.workoutService.resolveGhostSessions('complete');
+      await this.historyService.loadHistory();
+    } finally {
+      this.ghostActionBusy.set(false);
+    }
+  }
+
+  protected async resetGhostSessionTimer(workoutId: string): Promise<void> {
+    const session = this.workoutService.activeSession();
+    if (!session || this.ghostActionBusy()) {
+      return;
+    }
+    this.ghostActionBusy.set(true);
+    try {
+      await this.workoutService.resetActiveSessionTimer(session.id);
+      this.openWorkout(workoutId);
+    } finally {
+      this.ghostActionBusy.set(false);
+    }
+  }
+
+  protected async discardGhostSession(): Promise<void> {
+    if (this.ghostActionBusy()) {
+      return;
+    }
+    this.ghostActionBusy.set(true);
+    try {
+      await this.workoutService.resolveGhostSessions('discard');
+    } finally {
+      this.ghostActionBusy.set(false);
+    }
   }
 
   protected onWorkoutImported(created: Workout): void {
@@ -640,16 +931,24 @@ export class HomeComponent implements OnInit {
     void this.workoutService.loadWorkoutsAndHistory();
   }
 
+  protected getCategoryMeta(split: SplitType): WorkoutCategory {
+    return this.userPreferences.getCategoryMeta(split);
+  }
+
+  protected categoryColor(split: SplitType): string {
+    return this.getCategoryMeta(split).colorHex;
+  }
+
+  protected categoryBorder(split: SplitType): string {
+    return this.userPreferences.hexToRgba(this.categoryColor(split), 0.55);
+  }
+
+  protected categoryGlow(split: SplitType): string {
+    return `0 0 28px ${this.userPreferences.hexToRgba(this.categoryColor(split), 0.18)}`;
+  }
+
   protected estimateXp(workout: WorkoutWithExercises): number {
     return estimateWorkoutXp(workout);
-  }
-
-  protected cartCode(idx: number): string {
-    return String.fromCharCode(65 + (idx % 26));
-  }
-
-  protected getSplitShortLabel(split: SplitType): string {
-    return SPLIT_META[split].shortLabel;
   }
 
   protected getUniqueMuscleGroups(workout: WorkoutWithExercises): string[] {
@@ -675,5 +974,9 @@ export class HomeComponent implements OnInit {
 
   protected formatNumber(value: number): string {
     return value.toLocaleString('en-US');
+  }
+
+  protected formatRest(seconds: number): string {
+    return formatRestTime(seconds);
   }
 }

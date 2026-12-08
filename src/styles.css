@@ -428,9 +428,77 @@ body {
   .spring-interact:active,
   .ambient-glitch-active,
   .ambient-grid-glitch-active,
+  .medal-glitch-active,
+  .medal-glitch-cyan,
+  .medal-glitch-magenta,
   .arcade-skeleton::after {
     animation: none;
   }
+}
+
+/* =========================================================
+   Profile Medal Glitch & Chromatic Aberration (6-14s burst)
+   ========================================================= */
+
+@keyframes medal-glitch-shift {
+  0% {
+    transform: translate3d(-2.5px, 0.5px, 0) skewX(-6deg);
+    clip-path: inset(8% 0 54% 0);
+  }
+  45% {
+    transform: translate3d(2.5px, -0.5px, 0) skewX(5deg);
+    clip-path: inset(46% 0 12% 0);
+  }
+  80% {
+    transform: translate3d(-1.5px, 0, 0) skewX(-2deg);
+    clip-path: inset(0 0 0 0);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) skewX(0deg);
+    clip-path: inset(0 0 0 0);
+  }
+}
+
+@keyframes medal-aberration-cyan {
+  0% {
+    opacity: 0.9;
+    transform: translate3d(-3px, -1px, 0);
+  }
+  50% {
+    opacity: 0.8;
+    transform: translate3d(2px, 1px, 0);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes medal-aberration-magenta {
+  0% {
+    opacity: 0.9;
+    transform: translate3d(3px, 1px, 0);
+  }
+  50% {
+    opacity: 0.8;
+    transform: translate3d(-2px, -1px, 0);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.medal-glitch-active {
+  animation: medal-glitch-shift 140ms steps(2, end) forwards;
+}
+
+.medal-glitch-cyan {
+  animation: medal-aberration-cyan 140ms steps(2, end) forwards;
+}
+
+.medal-glitch-magenta {
+  animation: medal-aberration-magenta 140ms steps(2, end) forwards;
 }
 
 /* =========================================================

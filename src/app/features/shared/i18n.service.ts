@@ -46,6 +46,16 @@ const TRANSLATIONS = {
     'home.firstMission': 'Pronto per la prima missione',
     'home.lastPrefix': 'Ultima',
     'home.lastSessionPrefix': 'Ultima seduta',
+    'home.previewBtn': 'ANTEPRIMA',
+    'home.previewTitle': 'ANTEPRIMA CARTUCCIA',
+    'home.previewRest': 'RECUPERO',
+    'home.previewSets': 'serie',
+    'home.closePreview': 'CHIUDI',
+    'home.ghostTitle': 'SESSIONE FANTASMA RILEVATA',
+    'home.ghostDesc': 'Questa sessione è attiva da più di 4 ore. Cosa vuoi fare?',
+    'home.ghostComplete': 'COMPLETA & ARCHIVIA',
+    'home.ghostReset': 'AZZERA TIMER',
+    'home.ghostDiscard': 'SCARTA',
 
     // Active Workout & Stage Clear
     'workout.stage': 'STAGE',
@@ -98,6 +108,19 @@ const TRANSLATIONS = {
     'stats.statsGear': 'Stats & Gear',
     'stats.records': 'RECORD',
     'stats.highScores': 'Punteggi & PR',
+    'stats.categoriesTitle': 'CATEGORIE & COLORI',
+    'stats.categoriesDesc': 'Personalizza i colori delle categorie in tutta l’app.',
+    'stats.addCategory': '+ NUOVA CATEGORIA',
+    'stats.categoryName': 'NOME CATEGORIA',
+    'stats.categoryPlaceholder': 'Es. Push, Pull, Cardio...',
+    'stats.categoryColor': 'COLORE UNIVOCO',
+    'stats.saveCategory': 'SALVA CATEGORIA',
+    'stats.cloudSynced': 'CLOUD SYNC',
+    'stats.localCache': 'CACHE LOCALE',
+    'stats.archivedPlansTitle': 'SCHEDE ARCHIVIATE / STORICO PIANI',
+    'stats.archivedPlansEmpty': 'Nessuna scheda archiviata al momento.',
+    'stats.restorePlan': 'RIPRISTINA COME ATTIVA',
+    'stats.planRestored': 'Scheda ripristinata nella Home!',
 
     // History / Scores
     'history.noLogs': 'NESSUN LOG PRESENTE',
@@ -114,6 +137,7 @@ const TRANSLATIONS = {
     'history.noTrends': 'Nessun log disponibile per tracciare le progressioni.',
     'history.stageLog': 'REGISTRO STAGE',
     'history.cleared': 'COMPLETATO',
+    'history.allCategories': 'TUTTE',
 
     // Character & Gear
     'char.xpToLevel': 'XP al Livello',
@@ -155,6 +179,9 @@ const TRANSLATIONS = {
     'import.cancel': 'ANNULLA',
     'import.saving': 'SALVATAGGIO...',
     'import.saveCartridge': 'SALVA SCHEDA',
+    'import.modeLabel': 'Modalità Importazione',
+    'import.replaceCurrent': 'Sostituisci scheda attuale (archivia la precedente)',
+    'import.appendCurrent': 'Aggiungi alla scheda attuale',
   },
   en: {
     // Header & Bottom Nav
@@ -197,6 +224,16 @@ const TRANSLATIONS = {
     'home.firstMission': 'Ready for your first mission',
     'home.lastPrefix': 'Last',
     'home.lastSessionPrefix': 'Last session',
+    'home.previewBtn': 'PREVIEW',
+    'home.previewTitle': 'CARTRIDGE PREVIEW',
+    'home.previewRest': 'REST',
+    'home.previewSets': 'sets',
+    'home.closePreview': 'CLOSE',
+    'home.ghostTitle': 'GHOST SESSION DETECTED',
+    'home.ghostDesc': 'This workout has been open for over 4 hours. Choose an action:',
+    'home.ghostComplete': 'COMPLETE & ARCHIVE',
+    'home.ghostReset': 'RESET TIMER',
+    'home.ghostDiscard': 'DISCARD',
 
     // Active Workout & Stage Clear
     'workout.stage': 'STAGE',
@@ -249,6 +286,19 @@ const TRANSLATIONS = {
     'stats.statsGear': 'Stats & Gear',
     'stats.records': 'RECORDS',
     'stats.highScores': 'High Scores',
+    'stats.categoriesTitle': 'CATEGORIES & COLORS',
+    'stats.categoriesDesc': 'Customize workout categories and propagate colors app-wide.',
+    'stats.addCategory': '+ NEW CATEGORY',
+    'stats.categoryName': 'CATEGORY NAME',
+    'stats.categoryPlaceholder': 'e.g. Push, Pull, Conditioning...',
+    'stats.categoryColor': 'UNIQUE COLOR',
+    'stats.saveCategory': 'SAVE CATEGORY',
+    'stats.cloudSynced': 'CLOUD SYNC',
+    'stats.localCache': 'LOCAL CACHE',
+    'stats.archivedPlansTitle': 'ARCHIVED PLANS / PLAN HISTORY',
+    'stats.archivedPlansEmpty': 'No archived workout plans yet.',
+    'stats.restorePlan': 'RESTORE AS ACTIVE',
+    'stats.planRestored': 'Plan restored to Home!',
 
     // History / Scores
     'history.noLogs': 'NO MISSION LOGS YET',
@@ -265,6 +315,7 @@ const TRANSLATIONS = {
     'history.noTrends': 'No logs available to chart load progression.',
     'history.stageLog': 'STAGE LOG',
     'history.cleared': 'CLEARED',
+    'history.allCategories': 'ALL',
 
     // Character & Gear
     'char.xpToLevel': 'XP to Level',
@@ -306,6 +357,9 @@ const TRANSLATIONS = {
     'import.cancel': 'CANCEL',
     'import.saving': 'SAVING...',
     'import.saveCartridge': 'SAVE CARTRIDGE',
+    'import.modeLabel': 'Import Mode',
+    'import.replaceCurrent': 'Replace current plan (archive previous)',
+    'import.appendCurrent': 'Add to current plan',
   },
 } as const;
 

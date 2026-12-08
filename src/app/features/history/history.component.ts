@@ -7,7 +7,8 @@ import {
   signal,
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { SPLIT_META, SplitType } from '../../core/models';
+import { SplitType } from '../../core/models';
+import { UserPreferencesService } from '../../core/services/user-preferences.service';
 import { WorkoutService } from '../../core/services/workout.service';
 import { HudBottomNavComponent } from '../shared/hud-bottom-nav.component';
 import { HudHeaderComponent } from '../shared/hud-header.component';
@@ -26,7 +27,7 @@ interface VolumeBarItem {
   label: string;
   volumeKg: number;
   segments: number;
-  splitType: SplitType;
+  colorHex: string;
 }
 
 interface ChartNode {
@@ -113,6 +114,42 @@ interface ChartNode {
             </a>
           </article>
         } @else {
+          <!-- Category Filter Pills (Cross-App Color Synced) -->
+          <div class="flex gap-1.5 overflow-x-auto pb-0.5">
+            <button
+              type="button"
+              (click)="selectedCategoryFilter.set(null)"
+              class="spring-interact shrink-0 rounded-sm border px-3 py-1.5 font-mono text-[11px] font-bold uppercase"
+              [class]="
+                selectedCategoryFilter() === null
+                  ? 'border-primary bg-primary-container text-primary'
+                  : 'border-outline-variant bg-surface-container-low text-on-surface-variant'
+              "
+            >
+              {{ i18n.t('history.allCategories') }}
+            </button>
+
+            @for (cat of userPreferences.categories(); track cat.id) {
+              @let active = selectedCategoryFilter() === cat.id;
+              <button
+                type="button"
+                (click)="selectedCategoryFilter.set(cat.id)"
+                class="spring-interact flex shrink-0 items-center gap-1.5 rounded-sm border px-3 py-1.5 font-mono text-[11px] font-bold uppercase"
+                [style.border-color]="active ? cat.colorHex : 'rgba(46,48,56,0.9)'"
+                [style.background-color]="
+                  active ? userPreferences.hexToRgba(cat.colorHex, 0.18) : '#0B0E17'
+                "
+                [style.color]="active ? cat.colorHex : '#A9ABB4'"
+              >
+                <span
+                  class="h-2 w-2 rounded-full"
+                  [style.background-color]="cat.colorHex"
+                ></span>
+                <span>{{ cat.shortLabel }}</span>
+              </button>
+            }
+          </div>
+
           <!-- 1. Retro PR Leaderboard -->
           @if (prLeaderboard().length > 0) {
             <article
@@ -174,8 +211,8 @@ interface ChartNode {
                   }}
                 </h2>
                 <span class="font-mono text-[15px] font-bold text-primary tabular-nums">
-                  {{ formatNumber(historyService.totalVolumeKg()) }} kg ·
-                  {{ historyService.totalSessions() }} {{ i18n.t('history.stages') }}
+                  {{ formatNumber(filteredTotalVolumeKg()) }} kg ·
+                  {{ filteredSessions().length }} {{ i18n.t('history.stages') }}
                 </span>
               </div>
 
@@ -224,7 +261,8 @@ interface ChartNode {
                       @for (seg of segmentRange(bar.segments); track seg) {
                         <div
                           class="h-3 rounded-sm"
-                          [class]="barSegmentClass(bar.splitType)"
+                          [style.background-color]="bar.colorHex"
+                          [style.box-shadow]="'0 0 6px ' + userPreferences.hexToRgba(bar.colorHex, 0.6)"
                         ></div>
                       }
                     </div>
@@ -333,21 +371,21 @@ interface ChartNode {
           <!-- 3. Completed Workout Stages Log -->
           <section aria-label="Completed Stages" class="flex flex-col gap-2">
             <h2 class="font-label text-[12px] text-on-surface-variant uppercase">
-              {{ i18n.t('history.stageLog') }} ({{ historyService.sessions().length }})
+              {{ i18n.t('history.stageLog') }} ({{ filteredSessions().length }})
             </h2>
 
             <div class="flex flex-col gap-2">
-              @for (item of historyService.sessions(); track item.session.id; let idx = $index) {
+              @for (item of filteredSessions(); track item.session.id; let idx = $index) {
                 @let expanded = expandedSessionId() === item.session.id;
                 @let stageXp = sessionXp(item.workingSetsCount, item.totalVolumeKg);
+                @let cat = categoryMeta(item.splitType);
 
                 <article
-                  [attr.data-split]="item.splitType"
                   class="overflow-hidden rounded-md border bg-surface-container/80 backdrop-blur-md"
-                  [class]="
-                    idx === 0 || expanded
-                      ? 'border-tertiary/50'
-                      : 'border-outline-variant/80'
+                  [style.border-color]="
+                    expanded || idx === 0
+                      ? userPreferences.hexToRgba(cat.colorHex, 0.7)
+                      : userPreferences.hexToRgba(cat.colorHex, 0.32)
                   "
                 >
                   <button
@@ -358,9 +396,9 @@ interface ChartNode {
                     <div class="flex min-w-0 flex-col gap-0.5">
                       <span
                         class="font-mono text-[12px] font-semibold uppercase"
-                        [class]="idx === 0 ? 'text-tertiary' : 'text-primary'"
+                        [style.color]="cat.colorHex"
                       >
-                        {{ splitLabel(item.splitType) }} · {{ i18n.t('history.cleared') }}
+                        {{ cat.shortLabel }} · {{ i18n.t('history.cleared') }}
                       </span>
                       <span class="truncate font-headline text-[15px] font-bold text-on-surface">
                         {{ item.workoutName }}
@@ -377,11 +415,9 @@ interface ChartNode {
                     <div class="flex shrink-0 items-center gap-2">
                       <span
                         class="rounded-sm border px-2 py-1 font-mono text-[12px] font-semibold uppercase tabular-nums"
-                        [class]="
-                          idx === 0
-                            ? 'border-tertiary bg-tertiary-container text-tertiary'
-                            : 'border-primary/50 bg-primary-container text-on-primary-container'
-                        "
+                        [style.border-color]="userPreferences.hexToRgba(cat.colorHex, 0.6)"
+                        [style.background-color]="userPreferences.hexToRgba(cat.colorHex, 0.14)"
+                        [style.color]="cat.colorHex"
                       >
                         +{{ stageXp }} XP
                       </span>
@@ -454,16 +490,35 @@ interface ChartNode {
 export class HistoryComponent implements OnInit {
   protected readonly historyService = inject(HistoryService);
   protected readonly workoutService = inject(WorkoutService);
+  protected readonly userPreferences = inject(UserPreferencesService);
   protected readonly i18n = inject(I18nService);
 
   protected readonly chartMode = signal<'volume' | 'progression'>('volume');
   protected readonly selectedExerciseId = signal<string | null>(null);
   protected readonly expandedSessionId = signal<string | null>(null);
+  protected readonly selectedCategoryFilter = signal<string | null>(null);
 
   protected readonly rpgProfile = computed(() =>
     computePlayerRpgProfile(
       this.historyService.sessions(),
       this.workoutService.sessionsLast7Days()
+    )
+  );
+
+  protected readonly filteredSessions = computed(() => {
+    const filter = this.selectedCategoryFilter();
+    const all = this.historyService.sessions();
+    if (!filter) {
+      return all;
+    }
+    return all.filter(
+      (s) => s.splitType.toUpperCase() === filter.toUpperCase()
+    );
+  });
+
+  protected readonly filteredTotalVolumeKg = computed(() =>
+    Math.round(
+      this.filteredSessions().reduce((sum, s) => sum + s.totalVolumeKg, 0)
     )
   );
 
@@ -475,7 +530,7 @@ export class HistoryComponent implements OnInit {
   );
 
   protected readonly volumeBars = computed<VolumeBarItem[]>(() => {
-    const recent = [...this.historyService.sessions()]
+    const recent = [...this.filteredSessions()]
       .slice(0, 7)
       .reverse();
     const maxVol = recent.reduce(
@@ -491,7 +546,7 @@ export class HistoryComponent implements OnInit {
         1,
         Math.min(6, Math.round((item.totalVolumeKg / maxVol) * 6))
       ),
-      splitType: item.splitType,
+      colorHex: this.categoryMeta(item.splitType).colorHex,
     }));
   });
 
@@ -556,11 +611,13 @@ export class HistoryComponent implements OnInit {
   });
 
   ngOnInit(): void {
+    void this.userPreferences.loadPreferences();
     void this.workoutService.loadWorkoutsAndHistory();
     void this.historyService.loadHistory();
   }
 
   protected refresh(): void {
+    void this.userPreferences.loadPreferences(true);
     void this.historyService.loadHistory();
   }
 
@@ -570,27 +627,16 @@ export class HistoryComponent implements OnInit {
     );
   }
 
+  protected categoryMeta(split: SplitType) {
+    return this.userPreferences.getCategoryMeta(split);
+  }
+
   protected sessionXp(workingSets: number, volumeKg: number): number {
     return computeSessionXp(workingSets, volumeKg);
   }
 
   protected segmentRange(count: number): number[] {
     return Array.from({ length: count }, (_, idx) => idx);
-  }
-
-  protected barSegmentClass(split: SplitType): string {
-    switch (split) {
-      case 'UPPER':
-        return 'bg-secondary shadow-[0_0_6px_rgba(245,158,11,0.6)]';
-      case 'LOWER':
-        return 'bg-primary shadow-[0_0_6px_rgba(6,182,212,0.6)]';
-      case 'FULL_BODY':
-        return 'bg-tertiary shadow-[0_0_6px_rgba(16,185,129,0.6)]';
-    }
-  }
-
-  protected splitLabel(split: SplitType): string {
-    return SPLIT_META[split].shortLabel;
   }
 
   protected formatSessionDate(iso: string | null): string {
