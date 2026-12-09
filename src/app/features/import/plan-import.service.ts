@@ -92,7 +92,7 @@ export class PlanImportService {
 
     if (lowerName.endsWith('.pdf') || file.type === 'application/pdf') {
       const buffer = await file.arrayBuffer();
-      const extractedText = this.extractPdfText(buffer);
+      const extractedText = await this.extractPdfText(buffer);
       if (!extractedText.trim()) {
         const emptyDraft: ImportedWorkoutDraft = {
           localId: this.createDraftId(0),
@@ -724,19 +724,48 @@ export class PlanImportService {
       .trim();
   }
 
-  private extractPdfText(buffer: ArrayBuffer): string {
-    const raw = new TextDecoder('latin1').decode(buffer);
-    const chunks: string[] = [];
-    const literalRegex = /\(([^()\\]{3,160})\)/g;
-    let match = literalRegex.exec(raw);
-    while (match !== null) {
-      const candidate = match[1].replace(/[^\x20-\x7EÀ-ÿ]/g, ' ').trim();
-      if (/[a-zA-Z]{2,}/.test(candidate)) {
-        chunks.push(candidate);
+  private async extractPdfText(buffer: ArrayBuffer): Promise<string> {
+    try {
+      // Dynamic import to avoid SSR issues and reduce bundle size
+      const pdfjsLib = await import('pdfjs-dist');
+      
+      // Configure worker for browser/Capacitor environment
+      pdfjsLib.GlobalWorkerOptions.workerSrc = `https://cdnjs.cloudflare.com/ajax/libs/pdf.js/${pdfjsLib.version}/pdf.worker.min.mjs`;
+
+      const loadingTask = pdfjsLib.getDocument({ data: buffer });
+      const pdf = await loadingTask.promise;
+      const textContent: string[] = [];
+
+      for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
+        const page = await pdf.getPage(pageNum);
+        const content = await page.getTextContent();
+        const pageText = content.items
+          .map((item: any) => item.str)
+          .join(' ')
+          .replace(/\s+/g, ' ')
+          .trim();
+        if (pageText) {
+          textContent.push(pageText);
+        }
       }
-      match = literalRegex.exec(raw);
+      
+      return textContent.join('\n');
+    } catch (error) {
+      console.error('PDF parsing failed, falling back to raw text extraction:', error);
+      // Fallback to basic text extraction if pdfjs fails
+      const raw = new TextDecoder('latin1').decode(buffer);
+      const chunks: string[] = [];
+      const literalRegex = /\(([^()\\]{3,160})\)/g;
+      let match = literalRegex.exec(raw);
+      while (match !== null) {
+        const candidate = match[1].replace(/[^\x20-\x7EÀ-ÿ]/g, ' ').trim();
+        if (/[a-zA-Z]{2,}/.test(candidate)) {
+          chunks.push(candidate);
+        }
+        match = literalRegex.exec(raw);
+      }
+      return chunks.join('\n');
     }
-    return chunks.join('\n');
   }
 
   private extractSpreadsheetText(buffer: ArrayBuffer): string {
@@ -872,8 +901,14 @@ export class PlanImportService {
       return null;
     }
 
+    // NEW: Support "GIORNO 1 (Upper)", "GIORNO 2 (Lower)", "GIORNO 3 (Full Body)", "GIORNO 4 (Opzionale)"
+    const giornoParenMatch = /^(?:giorno|day)\s+\d+\s*\([^)]+\)$/i.exec(line.trim());
+    if (giornoParenMatch) {
+      return giornoParenMatch[0].trim();
+    }
+
     const splitPattern =
-      /^(?:(?:giorno|day|scheda|allenamento|split|sessione)\s+[a-z0-9]+(?:\s*[-–:|].*)?|(?:upper|lower|full\s*body|full|push|pull|legs|petto\s*(?:e|\+|\/)\s*braccia|schiena\s*(?:e|\+|\/)\s*spalle|gambe)(?:\s+[a-z0-9]+|\s*\([^)]+\)|\s*[-–:].*)?)$/i;
+      /^(?:(?:giorno|day|scheda|allenamento|split|sessione)\s+[a-z0-9]+(?:\s*[-–:|(].*)?|(?:upper|lower|full\s*body|full|push|pull|legs|petto\s*(?:e|\+|\/)\s*braccia|schiena\s*(?:e|\+|\/)\s*spalle|gambe)(?:\s+[a-z0-9]+|\s*\([^)]+\)|\s*[-–:].*)?)$/i;
 
     if (splitPattern.test(line)) {
       return line.replace(/[:\-–]+$/, '').trim();

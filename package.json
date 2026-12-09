@@ -25,6 +25,7 @@
     "@capacitor/splash-screen": "^9.0.2",
     "@capacitor/status-bar": "^9.0.2",
     "@supabase/supabase-js": "^2.120.0",
+    "pdfjs-dist": "^6.5.438",
     "rxjs": "~7.8.0",
     "tslib": "^2.3.0",
     "xlsx": "^0.18.5"

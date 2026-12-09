@@ -74,7 +74,7 @@ interface SelectableWorkoutDraft extends ImportedWorkoutDraft {
               <span>PDF / Excel / CSV</span>
               <input
                 type="file"
-                accept=".pdf,.xlsx,.xls,.csv,.tsv,.txt"
+                accept="application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv,text/tab-separated-values,text/plain"
                 [disabled]="isAnalyzing()"
                 (change)="onFileSelected($event)"
                 class="hidden"
