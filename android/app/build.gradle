@@ -7,14 +7,19 @@ def junitVersion = rootProject.ext.junitVersion
 def androidxJunitVersion = rootProject.ext.androidxJunitVersion
 def androidxEspressoCoreVersion = rootProject.ext.androidxEspressoCoreVersion
 
+def releaseKeystorePath = System.getenv('ANDROID_KEYSTORE_PATH')
+def hasReleaseKeystore = releaseKeystorePath != null && !releaseKeystorePath.trim().isEmpty() && file(releaseKeystorePath).exists()
+def releaseVersionCodeRaw = System.getenv('ANDROID_VERSION_CODE')
+def releaseVersionNameRaw = System.getenv('ANDROID_VERSION_NAME')
+
 android {
     namespace = "com.lucaferro.fittracker"
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
         applicationId "com.lucaferro.fittracker"
         minSdkVersion rootProject.ext.minSdkVersion
-        versionCode 2
-        versionName "1.1.0"
+        versionCode (releaseVersionCodeRaw != null && !releaseVersionCodeRaw.trim().isEmpty() ? releaseVersionCodeRaw.trim().toInteger() : 10200)
+        versionName (releaseVersionNameRaw != null && !releaseVersionNameRaw.trim().isEmpty() ? releaseVersionNameRaw.trim() : "1.2.0")
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -22,19 +27,23 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
-    signingConfigs {
-        release {
-            storeFile file(System.getenv('ANDROID_KEYSTORE_PATH') ?: '')
-            storePassword System.getenv('ANDROID_KEYSTORE_PASSWORD') ?: ''
-            keyAlias System.getenv('ANDROID_KEY_ALIAS') ?: ''
-            keyPassword System.getenv('ANDROID_KEY_PASSWORD') ?: ''
+    if (hasReleaseKeystore) {
+        signingConfigs {
+            release {
+                storeFile file(releaseKeystorePath)
+                storePassword System.getenv('ANDROID_KEYSTORE_PASSWORD') ?: ''
+                keyAlias System.getenv('ANDROID_KEY_ALIAS') ?: ''
+                keyPassword System.getenv('ANDROID_KEY_PASSWORD') ?: ''
+            }
         }
     }
     buildTypes {
         release {
             minifyEnabled true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
-            signingConfig signingConfigs.release
+            if (hasReleaseKeystore) {
+                signingConfig signingConfigs.release
+            }
         }
     }
 }
