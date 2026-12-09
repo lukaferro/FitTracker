@@ -66,6 +66,18 @@ jobs:
       - name: 📦 Install npm dependencies
         run: npm ci --prefer-offline --no-audit --no-fund
 
+      - name: 🔧 Create environment.ts from secrets
+        run: |
+          cat <<EOF > src/environments/environment.ts
+          export const environment = {
+            production: true,
+            supabaseUrl: '${{ secrets.SUPABASE_URL }}',
+            supabaseKey: '${{ secrets.SUPABASE_ANON_KEY }}'
+          };
+          EOF
+          echo "✅ environment.ts creato"
+          cat src/environments/environment.ts
+
       - name: 🏗 Build Angular (production)
         run: npm run build
         env:
