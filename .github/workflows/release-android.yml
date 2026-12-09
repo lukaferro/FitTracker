@@ -108,6 +108,15 @@ jobs:
       - name: 🔄 Capacitor Sync (Final)
         run: npx cap sync android
 
+      - name: 🧹 Clean Gradle java.home property
+        working-directory: ./android
+        run: |
+          # Rimuove org.gradle.java.home se presente (può venire da config locale Windows)
+          sed -i '/^org\.gradle\.java\.home/d' gradle.properties 2>/dev/null || true
+          # Anche in local.properties se c'è
+          sed -i '/^org\.gradle\.java\.home/d' local.properties 2>/dev/null || true
+          echo "✅ Proprietà java.home pulite"
+
       - name: 🏗 Build Release APK
         working-directory: ./android
         run: |
