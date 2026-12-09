@@ -89,15 +89,17 @@ jobs:
           sed -i "s/export const APP_VERSION_CODE = .*/export const APP_VERSION_CODE = ${{ steps.version.outputs.version_code }};/" src/app/core/version.ts
           cat src/app/core/version.ts
 
-      - name: 🔧 Create environment.ts from secrets
+      - name: 🔧 Create environment files from secrets
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
         run: |
+          SUPABASE_URL="${SUPABASE_URL%/}"
           if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_ANON_KEY" ]; then
             echo "❌ SUPABASE_URL o SUPABASE_ANON_KEY mancanti nei GitHub Secrets"
             exit 1
           fi
+          mkdir -p src/environments
           cat <<EOF > src/environments/environment.ts
           export const environment = {
             production: true,
@@ -105,7 +107,14 @@ jobs:
             supabaseKey: '${SUPABASE_ANON_KEY}'
           };
           EOF
-          echo "✅ environment.ts generato"
+          cat <<EOF > src/environments/environment.development.ts
+          export const environment = {
+            production: false,
+            supabaseUrl: '${SUPABASE_URL}',
+            supabaseKey: '${SUPABASE_ANON_KEY}'
+          };
+          EOF
+          echo "✅ environment.ts e environment.development.ts generati"
 
       - name: 🧪 Run unit tests
         run: npx ng test --watch=false
@@ -167,6 +176,7 @@ jobs:
           RELEASE_CODE: ${{ steps.version.outputs.version_code }}
           RELEASE_TAG: ${{ steps.version.outputs.tag }}
         run: |
+          SUPABASE_URL="${SUPABASE_URL%/}"
           if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_SERVICE_ROLE_KEY" ]; then
             echo "❌ SUPABASE_URL o SUPABASE_SERVICE_ROLE_KEY mancanti nei GitHub Secrets"
             exit 1
