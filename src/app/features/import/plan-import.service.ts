@@ -739,11 +739,51 @@ export class PlanImportService {
       for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
         const page = await pdf.getPage(pageNum);
         const content = await page.getTextContent();
-        const pageText = content.items
-          .map((item: any) => item.str)
-          .join(' ')
-          .replace(/\s+/g, ' ')
-          .trim();
+        const lines: string[] = [];
+        let currentLine: string[] = [];
+        let lastY: number | null = null;
+
+        for (const rawItem of content.items) {
+          const item = rawItem as {
+            str?: string;
+            hasEOL?: boolean;
+            transform?: number[];
+          };
+          const token = (item.str ?? '').trim();
+          const currentY =
+            Array.isArray(item.transform) && item.transform.length >= 6
+              ? item.transform[5]
+              : null;
+
+          if (
+            lastY !== null &&
+            currentY !== null &&
+            Math.abs(currentY - lastY) > 3 &&
+            currentLine.length > 0
+          ) {
+            lines.push(currentLine.join(' ').trim());
+            currentLine = [];
+          }
+
+          if (token.length > 0) {
+            currentLine.push(token);
+          }
+
+          if (currentY !== null) {
+            lastY = currentY;
+          }
+
+          if (item.hasEOL && currentLine.length > 0) {
+            lines.push(currentLine.join(' ').trim());
+            currentLine = [];
+          }
+        }
+
+        if (currentLine.length > 0) {
+          lines.push(currentLine.join(' ').trim());
+        }
+
+        const pageText = lines.filter((l) => l.length > 0).join('\n');
         if (pageText) {
           textContent.push(pageText);
         }

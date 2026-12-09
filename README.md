@@ -1,8 +1,13 @@
 # FitTracker 🏋️‍♂️
 
-**App per il tracciamento allenamenti in palestra** — built with Angular 22 + Capacitor + Supabase.
+[![Android Release](https://github.com/lukaferro/FitTracker/actions/workflows/release-android.yml/badge.svg)](https://github.com/lukaferro/FitTracker/actions/workflows/release-android.yml)
+![Angular](https://img.shields.io/badge/Angular-22-DD0031?logo=angular&logoColor=white)
+![Capacitor](https://img.shields.io/badge/Capacitor-9-119EFF?logo=capacitor&logoColor=white)
+![Supabase](https://img.shields.io/badge/Supabase-Postgres%20%2B%20Edge%20Functions-3ECF8E?logo=supabase&logoColor=white)
 
-Gestisci le tue schede (Upper/Lower/Full Body), importa da PDF/Excel/CSV, traccia progressi e statistiche RPG.
+**Aegis Arcade HUD Fitness Tracker** — app mobile/web per il tracciamento degli allenamenti in palestra realizzata con **Angular 22**, **Capacitor 9** e **Supabase**.
+
+Gestisci le tue schede (Upper/Lower/Full Body/Custom), importa file PDF, Excel (`.xlsx`/`.xls`), CSV o Google Fogli con divisione automatica multi-scheda AI, traccia serie/recuperi e scala i livelli RPG.
 
 ---
 
@@ -24,9 +29,9 @@ Gestisci le tue schede (Upper/Lower/Full Body), importa da PDF/Excel/CSV, tracci
 ## 🚀 Quick Start
 
 ### Prerequisiti
-- **Node.js 20+** (consigliato `nvm` / `fnm`)
-- **Android Studio** + SDK (per build APK / emulatore)
-- **Account Supabase** (gratuito)
+- **Node.js 24+** e **npm 11+**
+- **JDK 21+** (incluso in Android Studio JBR) + **Android SDK**
+- **Progetto Supabase** (Database, Edge Functions e Storage)
 
 ### Installazione
 ```bash
@@ -37,12 +42,11 @@ cd FitTracker
 # Installa dipendenze
 npm ci
 
-# Configura environment
-cp src/environments/environment.example.ts src/environments/environment.ts
-# Modifica environment.ts con le tue credenziali Supabase
+# Crea src/environments/environment.ts e environment.development.ts
+# con supabaseUrl e supabaseKey del tuo progetto Supabase
 
-# Sync Capacitor
-npx cap sync android
+# Applica schema DB e bucket Storage (con Supabase CLI collegata)
+npx supabase db push --remote --yes
 
 # Avvia dev server (browser)
 npm start
@@ -96,28 +100,23 @@ app-releases/
 ### `version.json` format
 ```json
 {
-  "version": "1.2.0",
-  "versionCode": 3,
+  "version": "1.2.8",
+  "versionCode": 10208,
   "apkUrl": "https://<PROJECT>.supabase.co/storage/v1/object/public/app-releases/app-release.apk",
-  "changelog": "Fix import multi-giorno + PDF parsing",
+  "changelog": "Release v1.2.8",
   "publishedAt": "2026-12-09T18:00:00.000Z"
 }
 ```
 
 ### Pubblicare una release (manuale)
 ```bash
-# 1. Incrementa versione in src/app/core/version.ts
-export const APP_VERSION = '1.2.0';
-export const APP_VERSION_CODE = 3;
-
-# 2. Build release APK
-npm run build && npx cap sync android
+# 1. Aggiorna version.ts o usa il tag GitHub vX.Y.Z
+# 2. Build APK release
+npm run android:sync
 cd android && ./gradlew assembleRelease
 
-# 3. Imposta secret Supabase
+# 3. Pubblica su Supabase Storage (opzionale da locale)
 export SUPABASE_SERVICE_ROLE_KEY="eyJ..."
-
-# 4. Pubblica (usa script esistente)
 npm run android:publish-release "Changelog opzionale"
 ```
 
@@ -125,20 +124,26 @@ npm run android:publish-release "Changelog opzionale"
 
 ## 🤖 GitHub Actions - Release Automatica
 
-Ogni push su `main` con tag `v*` triggera:
-1. Build Angular produzione
-2. Build APK Release (firmato)
-3. Upload APK + `version.json` su Supabase Storage
+Ogni push di un tag `v*` (es. `v1.2.8`) esegue:
+1. Generazione `environment.ts` / `environment.development.ts` dai secret e test Vitest (`npx ng test --watch=false`)
+2. Build Angular produzione + `npx cap sync android`
+3. Build APK Release firmato con keystore (`./gradlew assembleRelease`)
+4. Upload di `app-release.apk` e `version.json` su Supabase Storage (`app-releases`) + creazione GitHub Release
 
-### Setup secrets (GitHub → Settings → Secrets → Actions)
+### Setup secrets
+**GitHub → Settings → Secrets and variables → Actions**
+
 | Secret | Descrizione |
 |--------|-------------|
 | `SUPABASE_URL` | `https://xxxxx.supabase.co` |
-| `SUPABASE_SERVICE_ROLE_KEY` | Service role key (da Supabase Dashboard → Settings → API) |
-| `ANDROID_KEYSTORE_BASE64` | Keystore firmato (base64) |
-| `ANDROID_KEYSTORE_PASSWORD` | Password keystore |
-| `ANDROID_KEY_ALIAS` | Alias chiave |
-| `ANDROID_KEY_PASSWORD` | Password chiave |
+| `SUPABASE_ANON_KEY` | Publishable / Anon key del progetto Supabase |
+| `SUPABASE_SERVICE_ROLE_KEY` | Service role key (usata solo per upload su Storage) |
+| `ANDROID_KEYSTORE_BASE64` | Keystore `.keystore` codificato in base64 |
+| `ANDROID_KEYSTORE_PASSWORD` | Password del keystore |
+| `ANDROID_KEY_ALIAS` | Alias della chiave (`fit-tracker`) |
+| `ANDROID_KEY_PASSWORD` | Password della chiave |
+
+**Supabase Edge Function Secret (`ai-coach`)**: impostare `GEMINI_API_KEY` su Supabase (`npx supabase secrets set GEMINI_API_KEY=...`) per abilitare l'AI Tactical Coach e il parsing AI multi-scheda.
 
 ### Creare keystore (una volta)
 ```bash
@@ -194,65 +199,18 @@ src/
 
 ---
 
-## 🗄 Database Schema (Supabase)
+## 🗄 Database Schema & Storage (Supabase)
 
-```sql
--- Workouts (schede)
-create table workouts (
-  id uuid primary key default gen_random_uuid(),
-  user_id uuid references auth.users not null,
-  name text not null,
-  description text,
-  split_type text check (split_type in ('UPPER','LOWER','FULL_BODY','CUSTOM')) not null,
-  order_index int default 0,
-  is_active boolean default false,
-  created_at timestamptz default now(),
-  updated_at timestamptz default now()
-);
+Lo schema completo è versionato in [supabase/migrations/](supabase/migrations):
+- `workouts`: schede di allenamento (`split_type`, `is_active`, `order_index`)
+- `exercises`: esercizi collegati a ciascuna scheda (`target_sets`, `target_reps`, `rest_seconds`, `muscle_group`)
+- `workout_sessions`: sessioni svolte (`started_at`, `completed_at`, `duration_minutes`)
+- `set_logs`: serie registrate (`weight_kg`, `reps`, `rpe`, `is_warmup`)
+- `user_preferences`: lingua (`it`/`en`), equipaggiamento e flag onboarding
+- `workout_categories`: categorie personalizzate con colore associato
+- Storage bucket pubblico `app-releases`: distribuzione di `app-release.apk` e `version.json`
 
--- Exercises (esercizi per scheda)
-create table exercises (
-  id uuid primary key default gen_random_uuid(),
-  workout_id uuid references workouts on delete cascade not null,
-  name text not null,
-  muscle_group text not null,
-  target_sets int not null default 3,
-  target_reps text not null default '8-12',
-  rest_seconds int not null default 90,
-  notes text,
-  order_index int not null,
-  created_at timestamptz default now()
-);
-
--- Sessions (sessioni completate)
-create table sessions (
-  id uuid primary key default gen_random_uuid(),
-  user_id uuid references auth.users not null,
-  workout_id uuid references workouts not null,
-  started_at timestamptz not null,
-  completed_at timestamptz,
-  duration_seconds int,
-  total_volume_kg numeric,
-  xp_earned int default 0,
-  created_at timestamptz default now()
-);
-
--- Session exercises (dettaglio serie per esercizio)
-create table session_exercises (
-  id uuid primary key default gen_random_uuid(),
-  session_id uuid references sessions on delete cascade not null,
-  exercise_id uuid references exercises not null,
-  exercise_name text not null,
-  muscle_group text not null,
-  target_sets int not null,
-  target_reps text not null,
-  rest_seconds int not null,
-  completed_sets jsonb not null default '[]', -- [{set, reps, weight, rpe, completed}]
-  order_index int not null
-);
-```
-
-**RLS attivo** — ogni utente vede solo i propri dati.
+**RLS abilitato** su tutte le tabelle pubbliche e sul bucket `app-releases`.
 
 ---
 
@@ -291,9 +249,9 @@ SUPABASE_ANON_KEY=eyJ...
 
 | Requisito | Versione |
 |-----------|----------|
-| `minSdkVersion` | 24 (Android 7.0) |
-| `targetSdkVersion` | 34 (Android 14) |
-| `compileSdkVersion` | 34 |
+| `minSdkVersion` | 26 (Android 8.0) |
+| `targetSdkVersion` | 37 |
+| `compileSdkVersion` | 37 |
 | Architetture | arm64-v8a, armeabi-v7a |
 
 ---

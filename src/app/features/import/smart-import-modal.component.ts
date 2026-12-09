@@ -74,7 +74,6 @@ interface SelectableWorkoutDraft extends ImportedWorkoutDraft {
               <span>PDF / Excel / CSV</span>
               <input
                 type="file"
-                accept="application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv,text/tab-separated-values,text/plain"
                 [disabled]="isAnalyzing()"
                 (change)="onFileSelected($event)"
                 class="hidden"
@@ -492,6 +491,17 @@ export class SmartImportModalComponent {
     const input = event.target as HTMLInputElement;
     const file = input.files?.[0];
     if (!file) {
+      return;
+    }
+
+    const lowerName = file.name.toLowerCase();
+    const isSupportedDoc = /\.(pdf|xlsx|xls|csv|tsv|txt)$/.test(lowerName);
+    const isSupportedImage = file.type.startsWith('image/');
+    if (!isSupportedDoc && !isSupportedImage) {
+      this.errorMessage.set(
+        "Formato non supportato. Seleziona un file PDF, Excel (.xlsx/.xls), CSV, TXT o un'immagine."
+      );
+      input.value = '';
       return;
     }
 
