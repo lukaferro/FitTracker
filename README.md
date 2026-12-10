@@ -53,6 +53,16 @@ npm start
 # → http://localhost:4200
 ```
 
+### Configurazione Autenticazione (Single-User)
+L'app non include alcuna schermata di registrazione: tutte le tabelle dati (`workouts`, `exercises`, `workout_sessions`, `set_logs`, `user_preferences`, `workout_categories`) e l'Edge Function `ai-coach` richiedono un utente autenticato (`authenticated`).
+
+Dopo aver clonato il repo e collegato il tuo progetto Supabase:
+1. Vai su **Supabase Dashboard → Authentication → Users → Add user → Create new user** e crea il tuo unico account (email + password).
+2. Vai su **Authentication → Sign In / Providers** (o **Settings**) e:
+   - **Disattiva** `Allow new users to sign up` (nessuno potrà registrarsi usando la `anon` key).
+   - **Disattiva** `Allow anonymous sign-ins` (nessuno potrà ottenere una sessione anonima).
+3. Apri l'app e accedi con l'email e la password create al punto 1. La sessione resta salvata localmente per funzionare anche offline.
+
 ### Sviluppo su dispositivo (Live Reload)
 ```bash
 # Telefono con Debug USB attivo
@@ -171,15 +181,18 @@ git push origin v1.2.0
 src/
 ├── app/
 │   ├── core/
+│   │   ├── guards/           # authGuard, guestOnlyGuard (route protette)
 │   │   ├── models/           # Workout, Exercise, SplitType, Session
 │   │   ├── services/
-│   │   │   ├── workout.service.ts      # CRUD schede + esercizi
-│   │   │   ├── supabase.service.ts     # Client Supabase + auth
+│   │   │   ├── auth.service.ts         # Login email/password + sessione offline
+│   │   │   ├── workout.service.ts      # CRUD schede + coda offline protetta
+│   │   │   ├── supabase.service.ts     # Client Supabase + persistenza sessione
 │   │   │   ├── ai-coach.service.ts     # Edge Function AI parser
 │   │   │   ├── app-update.service.ts   # Auto-update da Supabase
 │   │   │   └── timer.service.ts        # Rest timer
 │   │   └── version.ts        # APP_VERSION, APP_VERSION_CODE
 │   ├── features/
+│   │   ├── auth/             # LoginComponent (solo accesso, no registrazione)
 │   │   ├── home/             # Dashboard + quick actions
 │   │   ├── workout/          # Active workout + exercise cards
 │   │   ├── history/          # Cronologia sessioni + stats
@@ -210,7 +223,7 @@ Lo schema completo è versionato in [supabase/migrations/](supabase/migrations):
 - `workout_categories`: categorie personalizzate con colore associato
 - Storage bucket pubblico `app-releases`: distribuzione di `app-release.apk` e `version.json`
 
-**RLS abilitato** su tutte le tabelle pubbliche e sul bucket `app-releases`.
+**RLS abilitato** su tutte le tabelle pubbliche con accesso consentito esclusivamente al ruolo `authenticated` (nessun accesso `anon`). Il bucket `app-releases` resta in sola lettura pubblica per il controllo aggiornamenti APK.
 
 ---
 

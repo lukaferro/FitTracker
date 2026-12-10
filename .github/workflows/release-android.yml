@@ -217,8 +217,6 @@ jobs:
             --fail --silent --show-error
 
           echo "✅ Release pubblicata su Supabase Storage!"
-          echo "📱 APK: ${APK_URL}"
-          echo "📄 Manifest: ${SUPABASE_URL}/storage/v1/object/public/app-releases/version.json"
 
       - name: 📋 Create GitHub Release
         uses: softprops/action-gh-release@v2
@@ -234,12 +232,10 @@ jobs:
             ${{ github.event.head_commit.message }}
 
             ### 📦 Download
-            - **APK (Supabase)**: [Download APK](${{ secrets.SUPABASE_URL }}/storage/v1/object/public/app-releases/app-release.apk)
-            - **Manifest**: [version.json](${{ secrets.SUPABASE_URL }}/storage/v1/object/public/app-releases/version.json)
             - **APK (GitHub)**: allegato negli Assets di questa release
 
             ### 📲 Installazione
-            1. Scarica l'APK dal link sopra (o dagli Assets)
+            1. Scarica l'APK dagli Assets di questa release
             2. Abilita "Installa app sconosciute" per il browser/file manager
             3. Installa l'APK
             4. L'app controllerà aggiornamenti automaticamente all'avvio

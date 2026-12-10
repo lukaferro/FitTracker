@@ -1,4 +1,4 @@
-import { computed, DestroyRef, inject, Injectable, signal } from '@angular/core';
+import { computed, DestroyRef, effect, inject, Injectable, signal } from '@angular/core';
 import {
   evaluateDoubleProgression,
   Exercise,
@@ -10,6 +10,7 @@ import {
   WorkoutSession,
   WorkoutWithExercises,
 } from '../models';
+import { AuthService } from './auth.service';
 import { SupabaseService } from './supabase.service';
 
 const ACTIVE_SESSION_STORAGE_KEY = 'fittracker_active_session_id';
@@ -30,6 +31,7 @@ export interface SaveSetResult {
 })
 export class WorkoutService {
   private readonly supabase = inject(SupabaseService).client;
+  private readonly authService = inject(AuthService);
   private readonly destroyRef = inject(DestroyRef);
   private isFlushing = false;
 
@@ -103,6 +105,16 @@ export class WorkoutService {
         void this.flushOfflineQueue();
       }
     }
+
+    effect(() => {
+      const session = this.authService.session();
+      const offlineSession = this.authService.isOfflineSession();
+      const online = this.isOnline();
+      const pending = this.pendingSyncCount();
+      if (session !== null && !offlineSession && online && pending > 0) {
+        void this.flushOfflineQueue();
+      }
+    });
   }
 
   async loadWorkoutsAndHistory(): Promise<void> {
@@ -437,6 +449,20 @@ export class WorkoutService {
       return null;
     }
 
+    const hasSession = await this.authService.hasValidSession();
+    if (!hasSession) {
+      this.enqueueItem({
+        kind: 'complete_session',
+        sessionId,
+        completedAt,
+        durationMinutes,
+        notes: cleanNotes,
+        enqueuedAt: completedAt,
+      });
+      this.clearLocalActiveSession(sessionId, completedAt, durationMinutes, cleanNotes);
+      return null;
+    }
+
     try {
       await this.flushOfflineQueue();
 
@@ -727,6 +753,11 @@ export class WorkoutService {
 
     const queue = this.readQueue();
     if (queue.length === 0) {
+      return;
+    }
+
+    const hasSession = await this.authService.hasValidSession();
+    if (!hasSession) {
       return;
     }
 

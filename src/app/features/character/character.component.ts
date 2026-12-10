@@ -7,6 +7,7 @@ import {
   signal,
 } from '@angular/core';
 import { AppUpdateService } from '../../core/services/app-update.service';
+import { AuthService } from '../../core/services/auth.service';
 import { UserPreferencesService } from '../../core/services/user-preferences.service';
 import { WorkoutService } from '../../core/services/workout.service';
 import { HistoryService } from '../history/history.service';
@@ -445,6 +446,51 @@ const CUSTOM_GEAR_ICONS = [
             </button>
           }
         </section>
+
+        <!-- Account & Session Logout -->
+        <section
+          class="flex flex-col gap-2.5 rounded-md border border-outline-variant/80 bg-surface-container/80 p-4 backdrop-blur-md"
+        >
+          <div class="flex items-center justify-between gap-2">
+            <div class="min-w-0">
+              <div class="flex items-center gap-2">
+                <span class="font-mono text-[10px] font-semibold tracking-wider text-on-surface-variant uppercase">
+                  {{ i18n.t('auth.accountTitle') }}
+                </span>
+                <span
+                  class="rounded-sm border px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase"
+                  [class]="
+                    authService.isOfflineSession()
+                      ? 'border-secondary/50 bg-secondary-container/50 text-secondary'
+                      : 'border-tertiary/50 bg-tertiary-container/50 text-tertiary'
+                  "
+                >
+                  {{
+                    authService.isOfflineSession()
+                      ? i18n.t('auth.sessionOffline')
+                      : i18n.t('auth.sessionActive')
+                  }}
+                </span>
+              </div>
+              <p class="mt-0.5 truncate font-mono text-[13px] font-bold text-on-surface">
+                {{ authService.user()?.email ?? '—' }}
+              </p>
+            </div>
+
+            <button
+              type="button"
+              [disabled]="authService.isLoading()"
+              (click)="logout()"
+              class="spring-interact min-h-11 shrink-0 rounded-sm border border-error/50 bg-on-error/40 px-3.5 font-mono text-[11px] font-bold tracking-wider text-error uppercase hover:border-error disabled:opacity-60"
+            >
+              {{
+                authService.isLoading()
+                  ? i18n.t('auth.loggingOut')
+                  : i18n.t('auth.logout')
+              }}
+            </button>
+          </div>
+        </section>
       </main>
 
       <app-hud-bottom-nav />
@@ -456,6 +502,7 @@ export class CharacterComponent implements OnInit {
   private readonly workoutService = inject(WorkoutService);
   protected readonly userPreferences = inject(UserPreferencesService);
   protected readonly appUpdate = inject(AppUpdateService);
+  protected readonly authService = inject(AuthService);
   protected readonly i18n = inject(I18nService);
 
   protected readonly gearIcons = CUSTOM_GEAR_ICONS;
@@ -567,5 +614,9 @@ export class CharacterComponent implements OnInit {
     setTimeout(() => {
       this.savedBanner.set(false);
     }, 2000);
+  }
+
+  protected async logout(): Promise<void> {
+    await this.authService.signOut();
   }
 }

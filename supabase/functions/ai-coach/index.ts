@@ -1,4 +1,5 @@
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
+import { createClient } from 'jsr:@supabase/supabase-js@2';
 
 const corsHeaders: Record<string, string> = {
   'Access-Control-Allow-Origin': '*',
@@ -74,6 +75,37 @@ function jsonResponse(payload: unknown, status = 200): Response {
 Deno.serve(async (req: Request): Promise<Response> => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { status: 200, headers: corsHeaders });
+  }
+
+  const authHeader = req.headers.get('Authorization') ?? '';
+  if (!authHeader.startsWith('Bearer ')) {
+    return jsonResponse({ error: 'Unauthorized' }, 401);
+  }
+  const token = authHeader.slice('Bearer '.length).trim();
+  if (!token) {
+    return jsonResponse({ error: 'Unauthorized' }, 401);
+  }
+
+  const supabaseUrl = Deno.env.get('SUPABASE_URL')?.trim();
+  const supabaseAnonKey = Deno.env.get('SUPABASE_ANON_KEY')?.trim();
+  if (!supabaseUrl || !supabaseAnonKey) {
+    return jsonResponse(
+      { error: 'Supabase auth environment is not configured on server.' },
+      500
+    );
+  }
+
+  const supabase = createClient(supabaseUrl, supabaseAnonKey, {
+    global: { headers: { Authorization: `Bearer ${token}` } },
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+
+  const {
+    data: { user },
+    error: authError,
+  } = await supabase.auth.getUser(token);
+  if (authError || !user) {
+    return jsonResponse({ error: 'Unauthorized' }, 401);
   }
 
   const apiKey = Deno.env.get('GEMINI_API_KEY')?.trim();

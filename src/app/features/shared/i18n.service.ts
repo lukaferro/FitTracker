@@ -212,6 +212,26 @@ const TRANSLATIONS = {
     'onboarding.loadPlan': 'CARICA / INCOLLA SCHEDA',
     'onboarding.skipForNow': 'Salta per ora',
     'onboarding.back': 'INDIETRO',
+
+    // Auth / Login & Account
+    'auth.badge': 'ACCESSO PROTETTO',
+    'auth.title': 'FITTRACKER',
+    'auth.subtitle': 'Inserisci le tue credenziali per accedere ai dati sincronizzati.',
+    'auth.emailLabel': 'EMAIL',
+    'auth.emailPlaceholder': 'nome@esempio.com',
+    'auth.passwordLabel': 'PASSWORD',
+    'auth.passwordPlaceholder': '••••••••',
+    'auth.signIn': 'ACCEDI',
+    'auth.signingIn': 'ACCESSO IN CORSO...',
+    'auth.invalidCredentials': 'Email o password non valide.',
+    'auth.offlineError': 'Connessione assente: impossibile completare il login online.',
+    'auth.genericError': 'Errore durante l’accesso. Riprova.',
+    'auth.missingFields': 'Inserisci email e password.',
+    'auth.accountTitle': 'ACCOUNT & SESSIONE',
+    'auth.sessionActive': 'ATTIVA',
+    'auth.sessionOffline': 'OFFLINE',
+    'auth.logout': 'ESCI',
+    'auth.loggingOut': 'USCITA...',
   },
   en: {
     // Header & Bottom Nav
@@ -420,6 +440,26 @@ const TRANSLATIONS = {
     'onboarding.loadPlan': 'LOAD / PASTE WORKOUT PLAN',
     'onboarding.skipForNow': 'Skip for now',
     'onboarding.back': 'BACK',
+
+    // Auth / Login & Account
+    'auth.badge': 'PROTECTED ACCESS',
+    'auth.title': 'FITTRACKER',
+    'auth.subtitle': 'Sign in with your account credentials to unlock your training data.',
+    'auth.emailLabel': 'EMAIL',
+    'auth.emailPlaceholder': 'name@example.com',
+    'auth.passwordLabel': 'PASSWORD',
+    'auth.passwordPlaceholder': '••••••••',
+    'auth.signIn': 'SIGN IN',
+    'auth.signingIn': 'SIGNING IN...',
+    'auth.invalidCredentials': 'Invalid email or password.',
+    'auth.offlineError': 'No internet connection: unable to sign in while offline.',
+    'auth.genericError': 'Unable to sign in. Please try again.',
+    'auth.missingFields': 'Please enter both email and password.',
+    'auth.accountTitle': 'ACCOUNT & SESSION',
+    'auth.sessionActive': 'ACTIVE',
+    'auth.sessionOffline': 'OFFLINE',
+    'auth.logout': 'SIGN OUT',
+    'auth.loggingOut': 'SIGNING OUT...',
   },
 } as const;
 
