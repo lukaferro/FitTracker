@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { SetLog } from '../../core/models';
 import { CompletedSessionDetail } from '../history/history.service';
-import { computePlayerRpgProfile } from './rpg-stats.util';
+import {
+  computeGearBonusLabel,
+  computePlayerRpgProfile,
+  DEFAULT_GEAR_CATALOG,
+} from './rpg-stats.util';
 
 function makeSet(overrides: Partial<SetLog> = {}): SetLog {
   return {
@@ -223,5 +227,16 @@ describe('computePlayerRpgProfile', () => {
     expect(profile.stats.str).toBe(0);
     expect(profile.stats.end).toBe(0);
     expect(profile.stats.agi).toBe(0);
+  });
+
+  it('starts with empty default gear and auto-calculates localized gear bonus', () => {
+    expect(DEFAULT_GEAR_CATALOG).toHaveLength(0);
+    const lvl1 = computeGearBonusLabel('Cintura Pesi', 'shield', 1, 'it');
+    const lvl10 = computeGearBonusLabel('Cintura Pesi', 'shield', 10, 'it');
+    expect(lvl1).toBe('+6% Stabilità Core');
+    expect(lvl10).toBe('+9% Stabilità Core');
+    expect(computeGearBonusLabel('Wrist Straps', 'pan_tool', 1, 'en')).toBe(
+      '+5% Grip & Press'
+    );
   });
 });

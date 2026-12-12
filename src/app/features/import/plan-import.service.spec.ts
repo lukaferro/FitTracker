@@ -156,4 +156,28 @@ describe('PlanImportService', () => {
     expect(result.drafts[1].name).toBe('Lower');
     expect(result.drafts[1].split_type).toBe('LOWER');
   });
+
+  it('detects custom category labels and splits Braccia / Opzionale sections locally', () => {
+    expect(service.detectCustomCategoryLabel('Braccia Focus')).toBe('Braccia');
+    expect(service.detectCustomCategoryLabel('GIORNO 4 (Opzionale)')).toBe(
+      'Opzionale'
+    );
+    expect(service.detectCustomCategoryLabel('Upper Body A')).toBeNull();
+    expect(
+      service.detectCustomCategoryLabel('Giorno 2', 'BRACCIA')
+    ).toBe('Braccia');
+
+    const multiText = [
+      'Upper A',
+      'Panca Piana 4x8 120s',
+      'Braccia',
+      'Curl Bilanciere 3x10 60s',
+      'Pushdown Corda 3x12 60s',
+    ].join('\n');
+
+    const drafts = service.parseMultiWorkoutTextLocal(multiText);
+    expect(drafts).toHaveLength(2);
+    expect(drafts[1].name).toBe('Braccia');
+    expect(drafts[1].suggestedCategoryLabel).toBe('Braccia');
+  });
 });

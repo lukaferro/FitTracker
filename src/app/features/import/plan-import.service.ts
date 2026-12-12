@@ -18,6 +18,7 @@ export interface ImportedWorkoutDraft {
   name: string;
   description: string;
   split_type: SplitType;
+  suggestedCategoryLabel?: string | null;
   exercises: ImportedExerciseDraft[];
 }
 
@@ -288,16 +289,18 @@ export class PlanImportService {
         sec.title ?? fileName
       );
       if (draft.exercises.length > 0) {
+        const finalName = sec.title ? sec.title : draft.name;
         parsedSections.push({
           ...draft,
           localId: this.createDraftId(i),
-          name: sec.title ? sec.title : draft.name,
+          name: finalName,
           description: fileName
             ? `Importata da ${fileName}`
             : draft.description,
           split_type: this.inferSplitType(
             `${sec.title ?? ''} ${draft.name} ${sec.lines.slice(0, 3).join(' ')}`
           ),
+          suggestedCategoryLabel: this.detectCustomCategoryLabel(finalName),
         });
       }
     }
@@ -307,7 +310,13 @@ export class PlanImportService {
     }
 
     const fallback = this.parseTextOrCsv(rawText, fileName);
-    return [{ ...fallback, localId: this.createDraftId(0) }];
+    return [
+      {
+        ...fallback,
+        localId: this.createDraftId(0),
+        suggestedCategoryLabel: this.detectCustomCategoryLabel(fallback.name),
+      },
+    ];
   }
 
   parseTextOrCsv(rawText: string, fileName?: string): ImportedWorkoutDraft {
@@ -521,6 +530,39 @@ export class PlanImportService {
       return 'Addome';
     }
     return 'Generale';
+  }
+
+  detectCustomCategoryLabel(
+    title: string,
+    categoryHint?: string
+  ): string | null {
+    const builtIn = new Set(['UPPER', 'LOWER', 'FULL_BODY', 'FULL', 'CUSTOM', 'GENERAL', 'GENERALE']);
+    const cleanHint = (categoryHint ?? '').trim();
+    if (cleanHint && !builtIn.has(cleanHint.toUpperCase())) {
+      return this.formatCategoryLabel(cleanHint);
+    }
+
+    const parenMatch = /\(([^()]{2,24})\)/.exec(title);
+    if (parenMatch) {
+      const inner = parenMatch[1].trim();
+      if (!builtIn.has(inner.toUpperCase()) && !/^full\s*body$/i.test(inner)) {
+        return this.formatCategoryLabel(inner);
+      }
+    }
+
+    if (/\b(upper|lower|full\s*body)\b/i.test(title)) {
+      return null;
+    }
+
+    const focusMatch =
+      /\b(braccia|arms|bicipiti|tricipiti|spalle|shoulders|petto|chest|dorso|back|gambe|legs|push|pull|core|addome|abs|cardio|opzionale|optional|richiamo)\b/i.exec(
+        title
+      );
+    if (focusMatch) {
+      return this.formatCategoryLabel(focusMatch[1]);
+    }
+
+    return null;
   }
 
   inferSplitType(text: string): SplitType {
@@ -915,11 +957,23 @@ export class PlanImportService {
           ? `Importata da ${fileName}`
           : 'Importata con AI Tactical Parser',
         split_type: this.inferSplitType(`${categoryHint} ${title}`),
+        suggestedCategoryLabel: this.detectCustomCategoryLabel(
+          title,
+          categoryHint
+        ),
         exercises,
       });
     }
 
     return drafts;
+  }
+
+  private formatCategoryLabel(raw: string): string {
+    const cleaned = raw.replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim();
+    if (!cleaned) {
+      return 'Custom';
+    }
+    return cleaned.charAt(0).toUpperCase() + cleaned.slice(1).toLowerCase();
   }
 
   private extractSplitSectionTitle(line: string): string | null {
@@ -948,7 +1002,7 @@ export class PlanImportService {
     }
 
     const splitPattern =
-      /^(?:(?:giorno|day|scheda|allenamento|split|sessione)\s+[a-z0-9]+(?:\s*[-–:|(].*)?|(?:upper|lower|full\s*body|full|push|pull|legs|petto\s*(?:e|\+|\/)\s*braccia|schiena\s*(?:e|\+|\/)\s*spalle|gambe)(?:\s+[a-z0-9]+|\s*\([^)]+\)|\s*[-–:].*)?)$/i;
+      /^(?:(?:giorno|day|scheda|allenamento|split|sessione)\s+[a-z0-9]+(?:\s*[-–:|(].*)?|(?:upper|lower|full\s*body|full|push|pull|legs|braccia|arms|spalle|petto|dorso|gambe|core|cardio|opzionale|petto\s*(?:e|\+|\/)\s*braccia|schiena\s*(?:e|\+|\/)\s*spalle)(?:\s+[a-z0-9]+|\s*\([^)]+\)|\s*[-–:].*)?)$/i;
 
     if (splitPattern.test(line)) {
       return line.replace(/[:\-–]+$/, '').trim();

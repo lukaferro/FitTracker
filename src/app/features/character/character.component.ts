@@ -16,18 +16,14 @@ import { HudHeaderComponent } from '../shared/hud-header.component';
 import { I18nService } from '../shared/i18n.service';
 import { ProfileMedalComponent } from '../shared/profile-medal.component';
 import {
+  computeGearBonusLabel,
   computePlayerRpgProfile,
   DEFAULT_GEAR_CATALOG,
+  GEAR_ICON_CATALOG,
   GearItem,
+  getLocalizedClassName,
+  getLocalizedRankTitle,
 } from '../shared/rpg-stats.util';
-
-const CUSTOM_GEAR_ICONS = [
-  'fitness_center',
-  'water_drop',
-  'shield',
-  'sports_handball',
-  'bolt',
-] as const;
 
 @Component({
   selector: 'app-character',
@@ -39,7 +35,7 @@ const CUSTOM_GEAR_ICONS = [
         [title]="i18n.t('header.characterTitle')"
         [level]="rpgProfile().level"
         [showCharacterButton]="false"
-        [rightBadge]="rpgProfile().rankTitle"
+        [rightBadge]="localizedRank()"
       />
 
       <main class="relative z-10 flex flex-1 flex-col gap-4 px-4 pb-28">
@@ -70,13 +66,13 @@ const CUSTOM_GEAR_ICONS = [
             <div class="flex items-center gap-3.5">
               <app-profile-medal
                 [level]="rpgProfile().level"
-                [rank]="rpgProfile().rankTitle"
+                [rank]="localizedRank()"
               />
 
               <div class="flex flex-1 flex-col gap-1">
                 <div class="flex items-center justify-between gap-2">
                   <h2 class="font-headline text-[18px] font-bold text-on-surface">
-                    {{ rpgProfile().className }}
+                    {{ localizedClass() }}
                   </h2>
                   <span class="font-mono text-[12px] font-semibold text-secondary tabular-nums">
                     {{ rpgProfile().xpPercent }}% XP
@@ -218,6 +214,14 @@ const CUSTOM_GEAR_ICONS = [
           </div>
 
           <div class="flex flex-col gap-2">
+            @if (allGear().length === 0) {
+              <div
+                class="rounded-md border border-dashed border-outline-variant/80 bg-surface-container/70 px-4 py-4 text-center font-body text-[12px] text-on-surface-variant"
+              >
+                {{ i18n.t('char.emptyGear') }}
+              </div>
+            }
+
             @for (item of allGear(); track item.id) {
               @let equipped = isEquipped(item.id);
               <div
@@ -247,35 +251,37 @@ const CUSTOM_GEAR_ICONS = [
                     </span>
                   </span>
                   <div class="flex min-w-0 flex-col">
-                    <div class="flex items-center gap-1.5">
-                      <span class="truncate font-headline text-[15px] font-bold text-on-surface">
-                        {{ item.name }}
-                      </span>
-                      @if (item.isCustom) {
-                        <span class="rounded-sm border border-accent-magenta/50 bg-magenta-container/60 px-1 font-mono text-[9px] font-bold text-on-magenta-container uppercase">
-                          {{ i18n.t('char.customTag') }}
-                        </span>
-                      }
-                    </div>
+                    <span class="truncate font-headline text-[15px] font-bold text-on-surface">
+                      {{ item.name }}
+                    </span>
                     <span class="truncate font-body text-[12px] text-on-surface-variant">
-                      {{ item.bonusLabel }}
+                      {{ getGearDisplayBonus(item) }}
                     </span>
                   </div>
                 </button>
 
                 <div class="flex shrink-0 items-center gap-1.5">
-                  @if (item.isCustom) {
-                    <button
-                      type="button"
-                      (click)="removeCustomGear(item.id)"
-                      [attr.aria-label]="'Remove ' + item.name"
-                      class="spring-interact inline-flex min-h-10 min-w-10 items-center justify-center rounded-sm border border-error/40 bg-on-error/40 text-error hover:border-error"
-                    >
-                      <span class="material-symbols-outlined text-[16px]" aria-hidden="true">
-                        delete
-                      </span>
-                    </button>
-                  }
+                  <button
+                    type="button"
+                    (click)="startEditGear(item)"
+                    [attr.aria-label]="'Edit ' + item.name"
+                    class="spring-interact inline-flex min-h-10 min-w-10 items-center justify-center rounded-sm border border-primary/40 bg-primary-container/40 text-primary hover:border-primary"
+                  >
+                    <span class="material-symbols-outlined text-[16px]" aria-hidden="true">
+                      edit
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    (click)="removeCustomGear(item.id)"
+                    [attr.aria-label]="'Remove ' + item.name"
+                    class="spring-interact inline-flex min-h-10 min-w-10 items-center justify-center rounded-sm border border-error/40 bg-on-error/40 text-error hover:border-error"
+                  >
+                    <span class="material-symbols-outlined text-[16px]" aria-hidden="true">
+                      delete
+                    </span>
+                  </button>
 
                   <button
                     type="button"
@@ -295,11 +301,11 @@ const CUSTOM_GEAR_ICONS = [
             }
           </div>
 
-          <!-- Add Custom Gear Form / Toggle -->
+          <!-- Add / Edit Custom Gear Form -->
           @if (!showCustomForm()) {
             <button
               type="button"
-              (click)="showCustomForm.set(true)"
+              (click)="openNewGearForm()"
               class="spring-interact mt-1 flex min-h-12 w-full items-center justify-center gap-2 rounded-md border border-dashed border-accent-magenta/50 bg-surface-container-low/80 px-4 font-mono text-[12px] font-semibold tracking-wider text-accent-magenta uppercase hover:border-accent-magenta"
             >
               <span>{{ i18n.t('char.addGearBtn') }}</span>
@@ -309,7 +315,7 @@ const CUSTOM_GEAR_ICONS = [
               class="mt-1 flex flex-col gap-3 rounded-md border border-accent-magenta/60 bg-surface-container/90 p-4 backdrop-blur-md"
             >
               <span class="font-label text-[12px] text-accent-magenta uppercase">
-                {{ i18n.t('char.customGearTitle') }}
+                {{ editingGearId() ? i18n.t('char.editGearTitle') : i18n.t('char.customGearTitle') }}
               </span>
 
               <label class="flex flex-col gap-1">
@@ -325,36 +331,32 @@ const CUSTOM_GEAR_ICONS = [
                 />
               </label>
 
-              <label class="flex flex-col gap-1">
-                <span class="font-mono text-[11px] font-semibold text-on-surface-variant uppercase">
-                  {{ i18n.t('char.gearBonusLabel') }}
+              <div class="flex flex-col gap-1 rounded-sm border border-tertiary/40 bg-tertiary-container/30 px-3 py-2">
+                <span class="font-mono text-[10px] font-semibold tracking-wider text-tertiary uppercase">
+                  {{ i18n.t('char.autoBonusLabel') }}
                 </span>
-                <input
-                  type="text"
-                  [value]="newGearBonus()"
-                  (input)="onBonusInput($event)"
-                  [placeholder]="i18n.t('char.gearBonusPlaceholder')"
-                  class="min-h-11 rounded-sm border border-outline-variant bg-surface-container-low px-3 font-body text-[13px] text-on-surface outline-none focus:border-primary"
-                />
-              </label>
+                <span class="font-mono text-[12px] font-bold text-on-surface">
+                  {{ previewGearBonus() }}
+                </span>
+              </div>
 
               <div class="flex flex-col gap-1">
                 <span class="font-mono text-[11px] font-semibold text-on-surface-variant uppercase">
-                  {{ i18n.t('char.gearIconLabel') }}
+                  {{ i18n.t('char.gearIconLabel') }} ({{ gearIcons.length }})
                 </span>
-                <div class="grid grid-cols-5 gap-2">
+                <div class="grid grid-cols-6 gap-1.5">
                   @for (icon of gearIcons; track icon) {
                     <button
                       type="button"
                       (click)="newGearIcon.set(icon)"
-                      class="spring-interact flex min-h-11 items-center justify-center rounded-sm border"
+                      class="spring-interact flex min-h-10 items-center justify-center rounded-sm border"
                       [class]="
                         newGearIcon() === icon
                           ? 'border-primary bg-primary-container text-primary'
                           : 'border-outline-variant bg-surface-container-low text-on-surface-variant'
                       "
                     >
-                      <span class="material-symbols-outlined text-[20px]" aria-hidden="true">
+                      <span class="material-symbols-outlined text-[19px]" aria-hidden="true">
                         {{ icon }}
                       </span>
                     </button>
@@ -373,10 +375,10 @@ const CUSTOM_GEAR_ICONS = [
                 <button
                   type="button"
                   [disabled]="!newGearName().trim()"
-                  (click)="addCustomGear()"
+                  (click)="saveCustomGear()"
                   class="spring-interact min-h-12 flex-1 rounded-sm bg-accent-magenta font-label text-[12px] font-bold text-on-accent-magenta uppercase disabled:opacity-50"
                 >
-                  {{ i18n.t('char.addConfirm') }}
+                  {{ editingGearId() ? i18n.t('char.saveEdit') : i18n.t('char.addConfirm') }}
                 </button>
               </div>
             </div>
@@ -405,44 +407,83 @@ const CUSTOM_GEAR_ICONS = [
           </span>
         </button>
 
+        <!-- Language Selector (moved from global header) -->
+        <section
+          class="flex flex-col gap-2.5 rounded-md border border-outline-variant/80 bg-surface-container/80 p-4 backdrop-blur-md"
+        >
+          <span class="font-mono text-[10px] font-semibold tracking-wider text-on-surface-variant uppercase">
+            {{ i18n.t('char.languageTitle') }}
+          </span>
+          <div class="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              (click)="selectLanguage('it')"
+              class="spring-interact h-11 rounded-sm border font-mono text-[12px] font-bold uppercase"
+              [class]="
+                i18n.lang() === 'it'
+                  ? 'border-primary bg-primary-container/70 text-primary'
+                  : 'border-outline-variant bg-surface-container-low text-on-surface-variant'
+              "
+            >
+              Italiano (IT)
+            </button>
+            <button
+              type="button"
+              (click)="selectLanguage('en')"
+              class="spring-interact h-11 rounded-sm border font-mono text-[12px] font-bold uppercase"
+              [class]="
+                i18n.lang() === 'en'
+                  ? 'border-primary bg-primary-container/70 text-primary'
+                  : 'border-outline-variant bg-surface-container-low text-on-surface-variant'
+              "
+            >
+              English (EN)
+            </button>
+          </div>
+        </section>
+
         <!-- System Build & Manual APK Update Check -->
         <section
           class="flex flex-col gap-2.5 rounded-md border border-outline-variant/80 bg-surface-container/80 p-4 backdrop-blur-md"
         >
           <div class="flex items-center justify-between gap-2">
-            <div>
-              <span class="font-mono text-[10px] font-semibold tracking-wider text-on-surface-variant uppercase">
-                SYSTEM BUILD
-              </span>
-              <p class="font-mono text-[13px] font-bold text-on-surface tabular-nums">
-                v{{ appUpdate.currentVersion }} (build {{ appUpdate.currentVersionCode }})
-              </p>
-            </div>
-
-            <button
-              type="button"
-              [disabled]="appUpdate.isChecking()"
-              (click)="appUpdate.checkForUpdates(false)"
-              class="spring-interact min-h-11 rounded-sm border border-primary/50 bg-primary-container/50 px-3 font-mono text-[11px] font-bold tracking-wider text-primary uppercase disabled:opacity-60"
-            >
-              {{ appUpdate.isChecking() ? 'CHECK...' : 'Controlla Aggiornamenti' }}
-            </button>
+            <span class="font-mono text-[10px] font-semibold tracking-wider text-on-surface-variant uppercase">
+              {{ i18n.t('char.systemBuild') }}
+            </span>
+            <p class="font-mono text-[13px] font-bold text-on-surface tabular-nums">
+              v{{ appUpdate.currentVersion }} (build {{ appUpdate.currentVersionCode }})
+            </p>
           </div>
 
-          @if (appUpdate.statusMessage(); as status) {
-            <p class="font-body text-[12px] text-secondary">
-              {{ status }}
-            </p>
-          }
+          <button
+            type="button"
+            [disabled]="appUpdate.isChecking()"
+            (click)="appUpdate.checkForUpdates(false)"
+            class="spring-interact h-11 w-full rounded-sm border border-primary/50 bg-primary-container/50 px-3 font-mono text-[11px] font-bold tracking-wider whitespace-nowrap text-primary uppercase disabled:opacity-60"
+          >
+            {{
+              appUpdate.isChecking()
+                ? i18n.t('char.checkingUpdates')
+                : i18n.t('char.checkUpdates')
+            }}
+          </button>
+
+          <p class="min-h-[18px] font-body text-[12px] text-secondary">
+            {{ appUpdate.statusMessage() ?? '' }}
+          </p>
 
           @if (appUpdate.hasUpdate()) {
             <button
               type="button"
               [disabled]="appUpdate.isDownloading()"
               (click)="appUpdate.installUpdate()"
-              class="spring-interact min-h-11 w-full rounded-sm bg-accent-magenta px-4 font-label text-[12px] font-bold tracking-wider text-on-accent-magenta uppercase disabled:opacity-60"
+              class="spring-interact h-11 w-full rounded-sm bg-accent-magenta px-4 font-label text-[12px] font-bold tracking-wider whitespace-nowrap text-on-accent-magenta uppercase disabled:opacity-60"
             >
-              {{ appUpdate.isDownloading() ? 'DOWNLOAD APK...' : 'Aggiorna Ora' }}
+              {{
+                appUpdate.isDownloading()
+                  ? i18n.t('char.downloadingApk')
+                  : i18n.t('char.updateNow')
+              }}
             </button>
           }
         </section>
@@ -505,13 +546,13 @@ export class CharacterComponent implements OnInit {
   protected readonly authService = inject(AuthService);
   protected readonly i18n = inject(I18nService);
 
-  protected readonly gearIcons = CUSTOM_GEAR_ICONS;
+  protected readonly gearIcons = GEAR_ICON_CATALOG;
   protected readonly savedBanner = signal(false);
 
   protected readonly showCustomForm = signal(false);
+  protected readonly editingGearId = signal<string | null>(null);
   protected readonly newGearName = signal('');
-  protected readonly newGearBonus = signal('');
-  protected readonly newGearIcon = signal<string>(CUSTOM_GEAR_ICONS[0]);
+  protected readonly newGearIcon = signal<string>(GEAR_ICON_CATALOG[0]);
 
   protected readonly allGear = computed<GearItem[]>(() => [
     ...DEFAULT_GEAR_CATALOG,
@@ -522,6 +563,23 @@ export class CharacterComponent implements OnInit {
     computePlayerRpgProfile(
       this.historyService.sessions(),
       this.workoutService.sessionsLast7Days()
+    )
+  );
+
+  protected readonly localizedRank = computed(() =>
+    getLocalizedRankTitle(this.rpgProfile().level, this.i18n.lang())
+  );
+
+  protected readonly localizedClass = computed(() =>
+    getLocalizedClassName(this.i18n.lang())
+  );
+
+  protected readonly previewGearBonus = computed(() =>
+    computeGearBonusLabel(
+      this.newGearName() || 'Gear',
+      this.newGearIcon(),
+      this.rpgProfile().level,
+      this.i18n.lang()
     )
   );
 
@@ -556,34 +614,72 @@ export class CharacterComponent implements OnInit {
     this.newGearName.set((event.target as HTMLInputElement).value);
   }
 
-  protected onBonusInput(event: Event): void {
-    this.newGearBonus.set((event.target as HTMLInputElement).value);
+  protected getGearDisplayBonus(item: GearItem): string {
+    return computeGearBonusLabel(
+      item.name,
+      item.icon,
+      this.rpgProfile().level,
+      this.i18n.lang()
+    );
   }
 
-  protected addCustomGear(): void {
+  protected selectLanguage(lang: 'it' | 'en'): void {
+    void this.userPreferences.saveLanguage(lang);
+  }
+
+  protected openNewGearForm(): void {
+    this.editingGearId.set(null);
+    this.newGearName.set('');
+    this.newGearIcon.set(GEAR_ICON_CATALOG[0]);
+    this.showCustomForm.set(true);
+  }
+
+  protected startEditGear(item: GearItem): void {
+    this.editingGearId.set(item.id);
+    this.newGearName.set(item.name);
+    this.newGearIcon.set(item.icon);
+    this.showCustomForm.set(true);
+  }
+
+  protected saveCustomGear(): void {
     const cleanName = this.newGearName().trim();
     if (!cleanName) {
       return;
     }
-    const cleanBonus =
-      this.newGearBonus().trim() ||
-      (this.i18n.lang() === 'en' ? 'Custom Equipment' : 'Equipaggiamento Custom');
 
-    const newItem: GearItem = {
-      id: `custom_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-      name: cleanName,
-      bonusLabel: cleanBonus,
-      icon: this.newGearIcon(),
-      defaultEquipped: true,
-      isCustom: true,
-    };
+    const icon = this.newGearIcon();
+    const autoBonus = computeGearBonusLabel(
+      cleanName,
+      icon,
+      this.rpgProfile().level,
+      this.i18n.lang()
+    );
+    const editId = this.editingGearId();
 
-    const nextIds = [...this.userPreferences.equippedGearIds(), newItem.id];
-    const nextCustom = [...this.userPreferences.customGear(), newItem];
-    void this.userPreferences.saveGearState(nextIds, nextCustom);
+    if (editId) {
+      const nextCustom = this.userPreferences.customGear().map((g) =>
+        g.id === editId ? { ...g, name: cleanName, icon, bonusLabel: autoBonus } : g
+      );
+      void this.userPreferences.saveGearState(
+        this.userPreferences.equippedGearIds(),
+        nextCustom
+      );
+    } else {
+      const newItem: GearItem = {
+        id: `custom_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        name: cleanName,
+        bonusLabel: autoBonus,
+        icon,
+        defaultEquipped: true,
+        isCustom: true,
+      };
+      const nextIds = [...this.userPreferences.equippedGearIds(), newItem.id];
+      const nextCustom = [...this.userPreferences.customGear(), newItem];
+      void this.userPreferences.saveGearState(nextIds, nextCustom);
+    }
 
+    this.editingGearId.set(null);
     this.newGearName.set('');
-    this.newGearBonus.set('');
     this.showCustomForm.set(false);
     this.savedBanner.set(true);
     setTimeout(() => this.savedBanner.set(false), 2000);
@@ -600,8 +696,8 @@ export class CharacterComponent implements OnInit {
   }
 
   protected cancelCustomGear(): void {
+    this.editingGearId.set(null);
     this.newGearName.set('');
-    this.newGearBonus.set('');
     this.showCustomForm.set(false);
   }
 

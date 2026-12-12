@@ -112,11 +112,15 @@ export class UserPreferencesService {
           this.i18n.setLang(row.language);
         }
 
+        const cloudCustom = this.sanitizeGearArray(row.custom_gear);
+        const validIds = new Set([
+          ...DEFAULT_GEAR_CATALOG.map((g) => g.id),
+          ...cloudCustom.map((g) => g.id),
+        ]);
         const cloudEquipped = this.sanitizeStringArray(
           row.equipped_gear_ids,
           DEFAULT_GEAR_CATALOG.filter((g) => g.defaultEquipped).map((g) => g.id)
-        );
-        const cloudCustom = this.sanitizeGearArray(row.custom_gear);
+        ).filter((id) => validIds.has(id));
 
         this.equippedGearIds.set(cloudEquipped);
         this.customGear.set(cloudCustom);
@@ -177,6 +181,46 @@ export class UserPreferencesService {
       equipped_gear_ids: cleanIds,
       custom_gear: cleanCustom,
     });
+  }
+
+  async ensureCategory(label: string): Promise<WorkoutCategory> {
+    const cleanLabel = label.trim();
+    const normalized = cleanLabel.toUpperCase();
+    const existing = this.categories().find(
+      (c) =>
+        c.id.toUpperCase() === normalized ||
+        c.label.toUpperCase() === normalized ||
+        c.shortLabel.toUpperCase() === normalized
+    );
+
+    if (existing) {
+      return existing;
+    }
+
+    const usedColors = new Set(
+      this.categories().map((c) => c.colorHex.toUpperCase())
+    );
+    const nextColor =
+      CATEGORY_COLOR_PALETTE.find((hex) => !usedColors.has(hex.toUpperCase())) ??
+      CATEGORY_COLOR_PALETTE[
+        this.categories().length % CATEGORY_COLOR_PALETTE.length
+      ];
+
+    const formatted =
+      cleanLabel.length <= 1
+        ? cleanLabel.toUpperCase()
+        : cleanLabel.charAt(0).toUpperCase() + cleanLabel.slice(1);
+
+    const created = await this.upsertCategory(formatted, nextColor);
+    return (
+      created ?? {
+        id: 'FULL_BODY',
+        label: formatted || 'Full Body',
+        shortLabel: (formatted || 'FULL').toUpperCase().slice(0, 12),
+        colorHex: nextColor,
+        isCustom: false,
+      }
+    );
   }
 
   async upsertCategory(

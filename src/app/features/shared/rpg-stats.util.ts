@@ -36,36 +36,97 @@ export const CHARACTER_STORAGE_KEY = 'fittracker_character_gear_v1';
 const CARDIO_PATTERN =
   /(cardio|run|corsa|bike|cyclette|hiit|burpee|jump|salto|row|vogatore|conditioning|circuit|circuito|ellittica|tapis|corda|skipping|metcon|sprint|plank|abs|addome)/i;
 
-export const DEFAULT_GEAR_CATALOG: readonly GearItem[] = [
-  {
-    id: 'wrist-wraps',
-    name: 'Titan Wrist Wraps',
-    bonusLabel: '+5% Pressing Stability',
-    icon: 'pan_tool',
-    defaultEquipped: true,
-  },
-  {
-    id: 'lever-belt',
-    name: 'Aegis Lever Belt',
-    bonusLabel: '+10% Core Bracing',
-    icon: 'shield',
-    defaultEquipped: true,
-  },
-  {
-    id: 'liquid-chalk',
-    name: 'Neon Liquid Chalk',
-    bonusLabel: '+8% Pull Grip',
-    icon: 'back_hand',
-    defaultEquipped: false,
-  },
-  {
-    id: 'synth-overdrive',
-    name: 'Synthwave Overdrive',
-    bonusLabel: '+15% Focus Tempo',
-    icon: 'headphones',
-    defaultEquipped: true,
-  },
+export const GEAR_ICON_CATALOG: readonly string[] = [
+  'fitness_center',
+  'shield',
+  'pan_tool',
+  'back_hand',
+  'sports_handball',
+  'water_drop',
+  'headphones',
+  'bolt',
+  'sports_mma',
+  'sports_gymnastics',
+  'directions_run',
+  'timer',
+  'favorite',
+  'local_fire_department',
+  'flash_on',
+  'military_tech',
+  'workspace_premium',
+  'accessibility_new',
+  'straighten',
+  'speed',
+  'battery_charging_full',
+  'hiking',
+  'electric_bolt',
+  'star',
 ];
+
+export const DEFAULT_GEAR_CATALOG: readonly GearItem[] = [];
+
+export function computeGearBonusLabel(
+  name: string,
+  icon: string,
+  level: number,
+  lang: 'it' | 'en' = 'it'
+): string {
+  const safeLevel = Math.max(1, Math.round(level || 1));
+  const tierBonus = Math.min(6, Math.floor((safeLevel - 1) / 3));
+  const s = `${name} ${icon}`.toLowerCase();
+
+  let base = 4;
+  let statIt = 'Focus Allenamento';
+  let statEn = 'Training Focus';
+
+  if (/(cintura|belt|shield|schiena|core|stacco|squat)/.test(s)) {
+    base = 6;
+    statIt = 'Stabilità Core';
+    statEn = 'Core Bracing';
+  } else if (/(pols|strap|presa|grip|chalk|magnes|pan_tool|back_hand|guant)/.test(s)) {
+    base = 5;
+    statIt = 'Presa & Spinta';
+    statEn = 'Grip & Press';
+  } else if (/(borraccia|acqua|water|idrat|shaker|integr|battery)/.test(s)) {
+    base = 4;
+    statIt = 'Recupero & Resistenza';
+    statEn = 'Recovery & Stamina';
+  } else if (/(cuffi|headphone|musica|audio|timer|speed|corsa|run|cardio)/.test(s)) {
+    base = 5;
+    statIt = 'Ritmo & Tempo';
+    statEn = 'Tempo & Focus';
+  } else if (/(scarp|shoe|ginocch|knee|gomit|elbow|gymnastics|hiking)/.test(s)) {
+    base = 5;
+    statIt = 'Potenza & Controllo';
+    statEn = 'Power & Control';
+  }
+
+  const pct = Math.min(12, base + tierBonus);
+  return `+${pct}% ${lang === 'en' ? statEn : statIt}`;
+}
+
+export function getLocalizedRankTitle(
+  level: number,
+  lang: 'it' | 'en' = 'it'
+): string {
+  if (lang === 'en') {
+    return getRankTitle(level);
+  }
+  if (level >= 12) {
+    return 'TITANO';
+  }
+  if (level >= 6) {
+    return 'AVANGUARDIA';
+  }
+  if (level >= 3) {
+    return 'COMBATTENTE';
+  }
+  return 'RECLUTA';
+}
+
+export function getLocalizedClassName(lang: 'it' | 'en' = 'it'): string {
+  return lang === 'en' ? 'Cyber-Vanguard' : 'Avanguardia Cyber';
+}
 
 export function computeSessionXp(completedSets: number, volumeKg: number): number {
   return Math.max(50, completedSets * 25 + Math.floor(Math.max(0, volumeKg) / 40));
