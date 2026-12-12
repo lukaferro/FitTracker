@@ -25,4 +25,9 @@
 -keepclassmembers class * {
     @com.getcapacitor.annotation.PluginMethod <methods>;
 }
+-keepclassmembers class * {
+    @com.getcapacitor.annotation.PermissionCallback <methods>;
+}
 -keep class com.lucaferro.fittracker.AppUpdaterPlugin { *; }
+-keep class com.lucaferro.fittracker.RestTimerNativePlugin { *; }
+-keep class com.lucaferro.fittracker.RestTimerActionReceiver { *; }

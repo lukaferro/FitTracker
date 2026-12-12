@@ -180,4 +180,21 @@ describe('PlanImportService', () => {
     expect(drafts[1].name).toBe('Braccia');
     expect(drafts[1].suggestedCategoryLabel).toBe('Braccia');
   });
+
+  it('resolves PDF.js worker locally using document.baseURI without external CDNs', () => {
+    const resolvedDefault = service.resolvePdfWorkerSrc();
+    const expectedDefault = new URL(
+      'assets/pdfjs/pdf.worker.min.mjs',
+      document.baseURI
+    ).toString();
+    expect(resolvedDefault).toBe(expectedDefault);
+    expect(resolvedDefault).not.toContain('cdnjs.cloudflare.com');
+
+    const resolvedCapacitor = service.resolvePdfWorkerSrc(
+      'https://localhost/index.html'
+    );
+    expect(resolvedCapacitor).toBe(
+      'https://localhost/assets/pdfjs/pdf.worker.min.mjs'
+    );
+  });
 });

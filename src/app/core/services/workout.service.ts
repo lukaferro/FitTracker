@@ -14,7 +14,15 @@ import { AuthService } from './auth.service';
 import { SupabaseService } from './supabase.service';
 
 const ACTIVE_SESSION_STORAGE_KEY = 'fittracker_active_session_id';
+const ACTIVE_SESSION_DATA_STORAGE_KEY = 'fittracker_active_session_data_v1';
+const WORKOUTS_CACHE_STORAGE_KEY = 'fittracker_workouts_cache_v1';
 const OFFLINE_QUEUE_STORAGE_KEY = 'fittracker_offline_queue';
+
+interface WorkoutsLocalCache {
+  active: WorkoutWithExercises[];
+  archived: WorkoutWithExercises[];
+  cachedAt: string;
+}
 
 export interface StartSessionResult {
   session: WorkoutSession;
@@ -37,6 +45,7 @@ export class WorkoutService {
   private hasLoadedOnce = false;
   private lastLoadedAt = 0;
   private inFlightLoad: Promise<void> | null = null;
+  private hadAuthenticatedSession = false;
 
   readonly workouts = signal<WorkoutWithExercises[]>([]);
   readonly archivedWorkouts = signal<WorkoutWithExercises[]>([]);
@@ -109,13 +118,21 @@ export class WorkoutService {
       }
     }
 
+    this.hadAuthenticatedSession = this.authService.session() !== null;
+
     effect(() => {
       const session = this.authService.session();
       const offlineSession = this.authService.isOfflineSession();
       const online = this.isOnline();
       const pending = this.pendingSyncCount();
-      if (session !== null && !offlineSession && online && pending > 0) {
-        void this.flushOfflineQueue();
+      if (session !== null) {
+        this.hadAuthenticatedSession = true;
+        if (!offlineSession && online && pending > 0) {
+          void this.flushOfflineQueue();
+        }
+      } else if (this.hadAuthenticatedSession) {
+        this.hadAuthenticatedSession = false;
+        this.clearLocalWorkoutsCache();
       }
     });
   }
@@ -134,6 +151,15 @@ export class WorkoutService {
         this.isLoading.set(true);
       }
       this.errorMessage.set(null);
+
+      if (!this.isOnline()) {
+        if (!this.applyLocalWorkoutsFallback()) {
+          this.errorMessage.set('Connessione assente e nessuna scheda salvata in cache.');
+        }
+        this.isLoading.set(false);
+        this.inFlightLoad = null;
+        return;
+      }
 
       try {
         const [workoutsRes, exercisesRes, sessionsRes] = await Promise.all([
@@ -187,14 +213,17 @@ export class WorkoutService {
 
         this.workouts.set(activeList);
         this.archivedWorkouts.set(archivedList);
+        this.writeWorkoutsCache(activeList, archivedList);
         this.recentSessions.set(rawSessions);
         this.hasLoadedOnce = true;
         this.lastLoadedAt = Date.now();
         await this.restoreActiveSession(rawSessions);
       } catch (err) {
-        const message =
-          err instanceof Error ? err.message : 'Errore nel caricamento delle schede.';
-        this.errorMessage.set(message);
+        if (!this.applyLocalWorkoutsFallback()) {
+          const message =
+            err instanceof Error ? err.message : 'Errore nel caricamento delle schede.';
+          this.errorMessage.set(message);
+        }
       } finally {
         this.isLoading.set(false);
         this.inFlightLoad = null;
@@ -206,38 +235,52 @@ export class WorkoutService {
   }
 
   async getWorkoutById(workoutId: string): Promise<WorkoutWithExercises | null> {
-    const cached =
+    const cachedInMemory =
       this.workouts().find((w) => w.id === workoutId) ??
       this.archivedWorkouts().find((w) => w.id === workoutId);
-    if (cached) {
-      return cached;
+    if (cachedInMemory) {
+      return cachedInMemory;
     }
 
-    const [workoutRes, exercisesRes] = await Promise.all([
-      this.supabase.from('workouts').select('*').eq('id', workoutId).single(),
-      this.supabase
-        .from('exercises')
-        .select('*')
-        .eq('workout_id', workoutId)
-        .order('order_index', { ascending: true }),
-    ]);
+    const cachedLocal = this.findWorkoutInCache(workoutId);
+    if (cachedLocal) {
+      return cachedLocal;
+    }
 
-    if (workoutRes.error || !workoutRes.data) {
+    if (!this.isOnline()) {
       return null;
     }
 
-    const workout = workoutRes.data as Workout;
-    const exercises = (exercisesRes.data ?? []) as Exercise[];
-    const full: WorkoutWithExercises = { ...workout, exercises };
+    try {
+      const [workoutRes, exercisesRes] = await Promise.all([
+        this.supabase.from('workouts').select('*').eq('id', workoutId).single(),
+        this.supabase
+          .from('exercises')
+          .select('*')
+          .eq('workout_id', workoutId)
+          .order('order_index', { ascending: true }),
+      ]);
 
-    this.workouts.update((current) => {
-      if (current.some((w) => w.id === full.id)) {
-        return current;
+      if (workoutRes.error || !workoutRes.data) {
+        return null;
       }
-      return [...current, full].sort((a, b) => a.order_index - b.order_index);
-    });
 
-    return full;
+      const workout = workoutRes.data as Workout;
+      const exercises = (exercisesRes.data ?? []) as Exercise[];
+      const full: WorkoutWithExercises = { ...workout, exercises };
+
+      this.workouts.update((current) => {
+        if (current.some((w) => w.id === full.id)) {
+          return current;
+        }
+        return [...current, full].sort((a, b) => a.order_index - b.order_index);
+      });
+      this.writeWorkoutsCache(this.workouts(), this.archivedWorkouts());
+
+      return full;
+    } catch {
+      return null;
+    }
   }
 
   async getExerciseHistory(
@@ -245,59 +288,63 @@ export class WorkoutService {
     excludeSessionId?: string
   ): Promise<Map<string, ExerciseHistorySummary>> {
     const result = new Map<string, ExerciseHistorySummary>();
-    if (exercises.length === 0) {
+    if (exercises.length === 0 || !this.isOnline()) {
       return result;
     }
 
-    const exerciseIds = exercises.map((e) => e.id);
-    let query = this.supabase
-      .from('set_logs')
-      .select('*')
-      .in('exercise_id', exerciseIds)
-      .order('completed_at', { ascending: false })
-      .limit(400);
+    try {
+      const exerciseIds = exercises.map((e) => e.id);
+      let query = this.supabase
+        .from('set_logs')
+        .select('*')
+        .in('exercise_id', exerciseIds)
+        .order('completed_at', { ascending: false })
+        .limit(400);
 
-    if (excludeSessionId) {
-      query = query.neq('session_id', excludeSessionId);
-    }
-
-    const { data, error } = await query;
-    if (error || !data) {
-      return result;
-    }
-
-    const logs = data as SetLog[];
-    const logsByExercise = new Map<string, SetLog[]>();
-    const latestSessionByExercise = new Map<string, string>();
-
-    for (const log of logs) {
-      const targetSessionId = latestSessionByExercise.get(log.exercise_id);
-      if (!targetSessionId) {
-        latestSessionByExercise.set(log.exercise_id, log.session_id);
-        logsByExercise.set(log.exercise_id, [log]);
-      } else if (targetSessionId === log.session_id) {
-        const list = logsByExercise.get(log.exercise_id);
-        list?.push(log);
+      if (excludeSessionId) {
+        query = query.neq('session_id', excludeSessionId);
       }
-    }
 
-    for (const ex of exercises) {
-      const lastSets = (logsByExercise.get(ex.id) ?? []).sort(
-        (a, b) => a.set_number - b.set_number
-      );
-      const lastSessionDate = lastSets[0]?.completed_at ?? null;
-      const readyToIncreaseWeight = evaluateDoubleProgression(
-        lastSets,
-        ex.target_sets,
-        ex.target_reps
-      );
+      const { data, error } = await query;
+      if (error || !data) {
+        return result;
+      }
 
-      result.set(ex.id, {
-        exerciseId: ex.id,
-        lastSessionDate,
-        lastSets,
-        readyToIncreaseWeight,
-      });
+      const logs = data as SetLog[];
+      const logsByExercise = new Map<string, SetLog[]>();
+      const latestSessionByExercise = new Map<string, string>();
+
+      for (const log of logs) {
+        const targetSessionId = latestSessionByExercise.get(log.exercise_id);
+        if (!targetSessionId) {
+          latestSessionByExercise.set(log.exercise_id, log.session_id);
+          logsByExercise.set(log.exercise_id, [log]);
+        } else if (targetSessionId === log.session_id) {
+          const list = logsByExercise.get(log.exercise_id);
+          list?.push(log);
+        }
+      }
+
+      for (const ex of exercises) {
+        const lastSets = (logsByExercise.get(ex.id) ?? []).sort(
+          (a, b) => a.set_number - b.set_number
+        );
+        const lastSessionDate = lastSets[0]?.completed_at ?? null;
+        const readyToIncreaseWeight = evaluateDoubleProgression(
+          lastSets,
+          ex.target_sets,
+          ex.target_reps
+        );
+
+        result.set(ex.id, {
+          exerciseId: ex.id,
+          lastSessionDate,
+          lastSets,
+          readyToIncreaseWeight,
+        });
+      }
+    } catch {
+      return result;
     }
 
     return result;
@@ -306,6 +353,7 @@ export class WorkoutService {
   async startOrResumeSession(workoutId: string): Promise<StartSessionResult> {
     const current = this.activeSession();
     if (current && current.workout_id === workoutId && !current.completed_at) {
+      this.storeActiveSession(current);
       const existingLogs = await this.fetchSessionLogs(current.id);
       if (existingLogs.length === 0) {
         const refreshed = await this.resetSessionStartTime(current);
@@ -314,49 +362,105 @@ export class WorkoutService {
       return { session: current, existingLogs };
     }
 
-    const storedId = this.readStoredSessionId();
-    if (storedId) {
-      const { data: storedSession } = await this.supabase
-        .from('workout_sessions')
-        .select('*')
-        .eq('id', storedId)
-        .maybeSingle();
+    const storedSessionData = this.readStoredActiveSession();
+    if (
+      storedSessionData &&
+      storedSessionData.workout_id === workoutId &&
+      !storedSessionData.completed_at &&
+      (!this.isOnline() || this.hasPendingSessionCreate(storedSessionData.id))
+    ) {
+      const existingLogs = await this.fetchSessionLogs(storedSessionData.id);
+      const resolvedSession =
+        existingLogs.length === 0
+          ? await this.resetSessionStartTime(storedSessionData)
+          : storedSessionData;
+      this.activeSession.set(resolvedSession);
+      this.storeActiveSession(resolvedSession);
+      return { session: resolvedSession, existingLogs };
+    }
 
-      if (
-        storedSession &&
-        (storedSession as WorkoutSession).workout_id === workoutId &&
-        !(storedSession as WorkoutSession).completed_at
-      ) {
-        const session = storedSession as WorkoutSession;
-        const existingLogs = await this.fetchSessionLogs(session.id);
-        const resolvedSession =
-          existingLogs.length === 0
-            ? await this.resetSessionStartTime(session)
-            : session;
-        this.activeSession.set(resolvedSession);
-        return { session: resolvedSession, existingLogs };
+    const storedId = storedSessionData?.id ?? this.readStoredSessionId();
+    if (storedId && this.isOnline()) {
+      try {
+        const { data: storedSession } = await this.supabase
+          .from('workout_sessions')
+          .select('*')
+          .eq('id', storedId)
+          .maybeSingle();
+
+        if (
+          storedSession &&
+          (storedSession as WorkoutSession).workout_id === workoutId &&
+          !(storedSession as WorkoutSession).completed_at
+        ) {
+          const session = storedSession as WorkoutSession;
+          const existingLogs = await this.fetchSessionLogs(session.id);
+          const resolvedSession =
+            existingLogs.length === 0
+              ? await this.resetSessionStartTime(session)
+              : session;
+          this.activeSession.set(resolvedSession);
+          this.storeActiveSession(resolvedSession);
+          return { session: resolvedSession, existingLogs };
+        }
+      } catch {
+        // Fallback to creating or resuming locally if network check fails
       }
     }
 
-    const { data, error } = await this.supabase
-      .from('workout_sessions')
-      .insert({
-        workout_id: workoutId,
-        started_at: new Date().toISOString(),
-      })
-      .select()
-      .single();
+    const sessionId = this.generateUuid();
+    const startedAt = new Date().toISOString();
+    const newSession: WorkoutSession = {
+      id: sessionId,
+      workout_id: workoutId,
+      started_at: startedAt,
+      completed_at: null,
+      duration_minutes: null,
+      notes: null,
+    };
 
-    if (error || !data) {
-      throw error ?? new Error('Impossibile avviare la sessione di allenamento.');
+    if (!this.isOnline()) {
+      this.enqueueItem({
+        kind: 'create_session',
+        sessionId,
+        workoutId,
+        startedAt,
+        enqueuedAt: startedAt,
+      });
+      this.activeSession.set(newSession);
+      this.storeActiveSession(newSession);
+      this.recentSessions.update((list) => [newSession, ...list]);
+      return { session: newSession, existingLogs: [] };
     }
 
-    const session = data as WorkoutSession;
-    this.activeSession.set(session);
-    this.storeSessionId(session.id);
-    this.recentSessions.update((list) => [session, ...list]);
+    try {
+      const { error } = await this.supabase.from('workout_sessions').upsert(
+        {
+          id: sessionId,
+          workout_id: workoutId,
+          started_at: startedAt,
+        },
+        { onConflict: 'id', ignoreDuplicates: true }
+      );
 
-    return { session, existingLogs: [] };
+      if (error) {
+        throw error;
+      }
+    } catch {
+      this.enqueueItem({
+        kind: 'create_session',
+        sessionId,
+        workoutId,
+        startedAt,
+        enqueuedAt: startedAt,
+      });
+    }
+
+    this.activeSession.set(newSession);
+    this.storeActiveSession(newSession);
+    this.recentSessions.update((list) => [newSession, ...list]);
+
+    return { session: newSession, existingLogs: [] };
   }
 
   async saveSet(
@@ -370,14 +474,20 @@ export class WorkoutService {
       completed_at: payload.completed_at ?? new Date().toISOString(),
     };
 
-    const isUpdate = Boolean(existingLogId && !existingLogId.startsWith('local_'));
+    const isPendingInsert = Boolean(
+      existingLogId && this.isPendingInsertInQueue(existingLogId)
+    );
+    const isUpdate = Boolean(existingLogId && !isPendingInsert);
+    const hasPendingSession = this.hasPendingSessionCreate(
+      normalizedPayload.session_id
+    );
 
-    if (!this.isOnline()) {
+    if (!this.isOnline() || hasPendingSession) {
       return this.enqueueSetMutation(normalizedPayload, existingLogId ?? null);
     }
 
-    try {
-      if (isUpdate && existingLogId) {
+    if (isUpdate && existingLogId) {
+      try {
         const { data, error } = await this.supabase
           .from('set_logs')
           .update(normalizedPayload)
@@ -389,26 +499,37 @@ export class WorkoutService {
           throw error ?? new Error('Aggiornamento serie fallito');
         }
         return { logId: (data as { id: string }).id, synced: true };
+      } catch {
+        return this.enqueueSetMutation(normalizedPayload, existingLogId);
       }
+    }
 
-      const { data, error } = await this.supabase
+    const logId = existingLogId ?? this.generateUuid();
+    const upsertPayload: NewSetLog = {
+      ...normalizedPayload,
+      id: logId,
+    };
+
+    try {
+      const { error } = await this.supabase
         .from('set_logs')
-        .insert(normalizedPayload)
-        .select('id')
-        .single();
+        .upsert(upsertPayload, { onConflict: 'id', ignoreDuplicates: true });
 
-      if (error || !data) {
-        throw error ?? new Error('Salvataggio serie fallito');
+      if (error) {
+        throw error;
       }
-      return { logId: (data as { id: string }).id, synced: true };
+      if (isPendingInsert) {
+        this.removePendingSetFromQueue(logId);
+      }
+      return { logId, synced: true };
     } catch {
-      return this.enqueueSetMutation(normalizedPayload, existingLogId ?? null);
+      return this.enqueueSetMutation(upsertPayload, existingLogId ?? null, logId);
     }
   }
 
   async deleteSet(logId: string): Promise<boolean> {
-    if (logId.startsWith('local_')) {
-      this.removeLocalTempFromQueue(logId);
+    if (this.isPendingInsertInQueue(logId)) {
+      this.removePendingSetFromQueue(logId);
       return true;
     }
 
@@ -438,6 +559,21 @@ export class WorkoutService {
       });
       return false;
     }
+  }
+
+  isSetPendingSync(logId: string | null): boolean {
+    if (!logId) {
+      return false;
+    }
+    return this.readQueue().some((item) => {
+      if (item.kind === 'insert_set') {
+        return this.resolveInsertLogId(item) === logId;
+      }
+      if (item.kind === 'update_set') {
+        return item.logId === logId;
+      }
+      return false;
+    });
   }
 
   async completeSession(
@@ -486,6 +622,9 @@ export class WorkoutService {
 
     try {
       await this.flushOfflineQueue();
+      if (this.hasPendingSessionCreate(sessionId)) {
+        throw new Error('Sessione ancora in coda di sincronizzazione');
+      }
 
       const { data, error } = await this.supabase
         .from('workout_sessions')
@@ -520,11 +659,17 @@ export class WorkoutService {
   }
 
   async discardSession(sessionId: string): Promise<void> {
+    const hadPendingCreate = this.hasPendingSessionCreate(sessionId);
     if (this.activeSession()?.id === sessionId) {
       this.activeSession.set(null);
       this.clearStoredSessionId();
     }
     this.recentSessions.update((list) => list.filter((s) => s.id !== sessionId));
+    this.removeSessionItemsFromQueue(sessionId);
+
+    if (hadPendingCreate || !this.isOnline()) {
+      return;
+    }
 
     try {
       await this.supabase.from('workout_sessions').delete().eq('id', sessionId);
@@ -736,6 +881,7 @@ export class WorkoutService {
       this.workouts.update((list) =>
         [...list, restored].sort((a, b) => a.order_index - b.order_index)
       );
+      this.writeWorkoutsCache(this.workouts(), this.archivedWorkouts());
     }
 
     try {
@@ -755,6 +901,7 @@ export class WorkoutService {
       const archived: WorkoutWithExercises = { ...target, is_active: false };
       this.workouts.update((list) => list.filter((w) => w.id !== workoutId));
       this.archivedWorkouts.update((list) => [archived, ...list]);
+      this.writeWorkoutsCache(this.workouts(), this.archivedWorkouts());
     }
 
     try {
@@ -784,11 +931,21 @@ export class WorkoutService {
 
     this.isFlushing = true;
     const remaining: OfflineQueueItem[] = [];
+    const blockedSessionIds = new Set<string>();
 
     try {
       for (const item of queue) {
+        const depSessionId = this.getItemSessionId(item);
+        if (depSessionId && blockedSessionIds.has(depSessionId)) {
+          remaining.push(item);
+          continue;
+        }
+
         const ok = await this.processQueueItem(item);
         if (!ok) {
+          if (depSessionId) {
+            blockedSessionIds.add(depSessionId);
+          }
           remaining.push(item);
         }
       }
@@ -801,8 +958,33 @@ export class WorkoutService {
   private async processQueueItem(item: OfflineQueueItem): Promise<boolean> {
     try {
       switch (item.kind) {
+        case 'create_session': {
+          const { error } = await this.supabase.from('workout_sessions').upsert(
+            {
+              id: item.sessionId,
+              workout_id: item.workoutId,
+              started_at: item.startedAt,
+            },
+            { onConflict: 'id', ignoreDuplicates: true }
+          );
+          return !error;
+        }
         case 'insert_set': {
-          const { error } = await this.supabase.from('set_logs').insert(item.payload);
+          const resolvedLogId = this.resolveInsertLogId(item);
+          const upsertPayload: NewSetLog = {
+            ...item.payload,
+            id:
+              item.payload.id ??
+              (resolvedLogId && !resolvedLogId.startsWith('local_')
+                ? resolvedLogId
+                : undefined),
+          };
+          const { error } = await this.supabase
+            .from('set_logs')
+            .upsert(upsertPayload, {
+              onConflict: 'id',
+              ignoreDuplicates: true,
+            });
           return !error;
         }
         case 'update_set': {
@@ -846,10 +1028,20 @@ export class WorkoutService {
     };
 
     this.activeSession.set(updatedLocal);
-    this.storeSessionId(updatedLocal.id);
+    this.storeActiveSession(updatedLocal);
     this.recentSessions.update((list) =>
       list.map((s) => (s.id === updatedLocal.id ? updatedLocal : s))
     );
+
+    if (this.hasPendingSessionCreate(session.id)) {
+      const updatedQueue = this.readQueue().map((item) =>
+        item.kind === 'create_session' && item.sessionId === session.id
+          ? { ...item, startedAt: freshStartedAt }
+          : item
+      );
+      this.writeQueue(updatedQueue);
+      return updatedLocal;
+    }
 
     if (this.isOnline()) {
       try {
@@ -866,23 +1058,82 @@ export class WorkoutService {
   }
 
   private async fetchSessionLogs(sessionId: string): Promise<SetLog[]> {
-    const { data, error } = await this.supabase
-      .from('set_logs')
-      .select('*')
-      .eq('session_id', sessionId)
-      .order('set_number', { ascending: true });
+    let remoteLogs: SetLog[] = [];
+    if (this.isOnline() && !this.hasPendingSessionCreate(sessionId)) {
+      try {
+        const { data, error } = await this.supabase
+          .from('set_logs')
+          .select('*')
+          .eq('session_id', sessionId)
+          .order('set_number', { ascending: true });
 
-    if (error || !data) {
-      return [];
+        if (!error && data) {
+          remoteLogs = data as SetLog[];
+        }
+      } catch {
+        remoteLogs = [];
+      }
     }
-    return data as SetLog[];
+
+    const queue = this.readQueue();
+    const mergedById = new Map<string, SetLog>();
+    for (const log of remoteLogs) {
+      mergedById.set(log.id, log);
+    }
+
+    for (const item of queue) {
+      if (
+        item.kind === 'insert_set' &&
+        item.payload.session_id === sessionId
+      ) {
+        const logId = this.resolveInsertLogId(item);
+        mergedById.set(logId, {
+          id: logId,
+          session_id: item.payload.session_id,
+          exercise_id: item.payload.exercise_id,
+          set_number: item.payload.set_number,
+          weight_kg: item.payload.weight_kg,
+          reps: item.payload.reps,
+          rpe: item.payload.rpe ?? null,
+          is_warmup: item.payload.is_warmup ?? false,
+          completed_at: item.payload.completed_at ?? item.enqueuedAt,
+        });
+      } else if (
+        item.kind === 'update_set' &&
+        item.payload.session_id === sessionId
+      ) {
+        const prev = mergedById.get(item.logId);
+        mergedById.set(item.logId, {
+          id: item.logId,
+          session_id: item.payload.session_id,
+          exercise_id: item.payload.exercise_id,
+          set_number: item.payload.set_number,
+          weight_kg: item.payload.weight_kg,
+          reps: item.payload.reps,
+          rpe: item.payload.rpe ?? prev?.rpe ?? null,
+          is_warmup: item.payload.is_warmup ?? prev?.is_warmup ?? false,
+          completed_at:
+            item.payload.completed_at ?? prev?.completed_at ?? item.enqueuedAt,
+        });
+      } else if (item.kind === 'delete_set') {
+        mergedById.delete(item.logId);
+      }
+    }
+
+    return Array.from(mergedById.values()).sort(
+      (a, b) => a.set_number - b.set_number
+    );
   }
 
   private async restoreActiveSession(recentSessions: WorkoutSession[]): Promise<void> {
-    const storedId = this.readStoredSessionId();
+    const storedData = this.readStoredActiveSession();
+    const storedId = storedData?.id ?? this.readStoredSessionId();
     if (!storedId) {
       const openSession = recentSessions.find((s) => !s.completed_at) ?? null;
       this.activeSession.set(openSession);
+      if (openSession) {
+        this.storeActiveSession(openSession);
+      }
       return;
     }
 
@@ -893,22 +1144,42 @@ export class WorkoutService {
         this.activeSession.set(null);
       } else {
         this.activeSession.set(foundInRecent);
+        this.storeActiveSession(foundInRecent);
       }
       return;
     }
 
-    const { data } = await this.supabase
-      .from('workout_sessions')
-      .select('*')
-      .eq('id', storedId)
-      .maybeSingle();
+    if (
+      storedData &&
+      !storedData.completed_at &&
+      this.hasPendingSessionCreate(storedData.id)
+    ) {
+      this.activeSession.set(storedData);
+      this.recentSessions.update((list) =>
+        list.some((s) => s.id === storedData.id) ? list : [storedData, ...list]
+      );
+      return;
+    }
 
-    const fetched = data as WorkoutSession | null;
-    if (fetched && !fetched.completed_at) {
-      this.activeSession.set(fetched);
-    } else {
-      this.clearStoredSessionId();
-      this.activeSession.set(null);
+    try {
+      const { data } = await this.supabase
+        .from('workout_sessions')
+        .select('*')
+        .eq('id', storedId)
+        .maybeSingle();
+
+      const fetched = data as WorkoutSession | null;
+      if (fetched && !fetched.completed_at) {
+        this.activeSession.set(fetched);
+        this.storeActiveSession(fetched);
+      } else {
+        this.clearStoredSessionId();
+        this.activeSession.set(null);
+      }
+    } catch {
+      if (storedData && !storedData.completed_at) {
+        this.activeSession.set(storedData);
+      }
     }
   }
 
@@ -931,14 +1202,17 @@ export class WorkoutService {
 
   private enqueueSetMutation(
     payload: NewSetLog,
-    existingLogId: string | null
+    existingLogId: string | null,
+    forcedLogId?: string
   ): SaveSetResult {
     const now = new Date().toISOString();
 
-    if (existingLogId && existingLogId.startsWith('local_')) {
+    if (existingLogId && this.isPendingInsertInQueue(existingLogId)) {
+      const updatedPayload: NewSetLog = { ...payload, id: existingLogId };
       const queue = this.readQueue().map((item) =>
-        item.kind === 'insert_set' && item.tempId === existingLogId
-          ? { ...item, payload, enqueuedAt: now }
+        item.kind === 'insert_set' &&
+        this.resolveInsertLogId(item) === existingLogId
+          ? { ...item, logId: existingLogId, payload: updatedPayload, enqueuedAt: now }
           : item
       );
       this.writeQueue(queue);
@@ -963,29 +1237,54 @@ export class WorkoutService {
         item.payload.set_number === payload.set_number
     );
     if (existingPendingInsert) {
+      const preservedId =
+        forcedLogId ?? this.resolveInsertLogId(existingPendingInsert);
+      const updatedPayload: NewSetLog = { ...payload, id: preservedId };
       const updatedQueue = this.readQueue().map((item) =>
-        item.kind === 'insert_set' && item.tempId === existingPendingInsert.tempId
-          ? { ...item, payload, enqueuedAt: now }
+        item.kind === 'insert_set' &&
+        this.resolveInsertLogId(item) ===
+          this.resolveInsertLogId(existingPendingInsert)
+          ? { ...item, logId: preservedId, payload: updatedPayload, enqueuedAt: now }
           : item
       );
       this.writeQueue(updatedQueue);
-      return { logId: existingPendingInsert.tempId, synced: false };
+      return { logId: preservedId, synced: false };
     }
 
-    const tempId = `local_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const logId = forcedLogId ?? payload.id ?? this.generateUuid();
     this.enqueueItem({
       kind: 'insert_set',
-      tempId,
-      payload,
+      logId,
+      payload: { ...payload, id: logId },
       enqueuedAt: now,
     });
-    return { logId: tempId, synced: false };
+    return { logId, synced: false };
   }
 
-  private removeLocalTempFromQueue(tempId: string): void {
+  private removePendingSetFromQueue(logId: string): void {
     const filtered = this.readQueue().filter(
-      (item) => !(item.kind === 'insert_set' && item.tempId === tempId)
+      (item) =>
+        !(
+          (item.kind === 'insert_set' && this.resolveInsertLogId(item) === logId) ||
+          (item.kind === 'update_set' && item.logId === logId)
+        )
     );
+    this.writeQueue(filtered);
+  }
+
+  private removeSessionItemsFromQueue(sessionId: string): void {
+    const filtered = this.readQueue().filter((item) => {
+      switch (item.kind) {
+        case 'create_session':
+        case 'complete_session':
+          return item.sessionId !== sessionId;
+        case 'insert_set':
+        case 'update_set':
+          return item.payload.session_id !== sessionId;
+        case 'delete_set':
+          return true;
+      }
+    });
     this.writeQueue(filtered);
   }
 
@@ -993,12 +1292,19 @@ export class WorkoutService {
     let queue = this.readQueue();
 
     switch (item.kind) {
+      case 'create_session': {
+        queue = queue.filter(
+          (q) => !(q.kind === 'create_session' && q.sessionId === item.sessionId)
+        );
+        break;
+      }
       case 'insert_set': {
+        const targetLogId = this.resolveInsertLogId(item);
         queue = queue.filter(
           (q) =>
             !(
               q.kind === 'insert_set' &&
-              (q.tempId === item.tempId ||
+              (this.resolveInsertLogId(q) === targetLogId ||
                 (q.payload.session_id === item.payload.session_id &&
                   q.payload.exercise_id === item.payload.exercise_id &&
                   q.payload.set_number === item.payload.set_number))
@@ -1033,6 +1339,158 @@ export class WorkoutService {
 
     queue.push(item);
     this.writeQueue(queue);
+  }
+
+  private generateUuid(): string {
+    if (
+      typeof crypto !== 'undefined' &&
+      typeof crypto.randomUUID === 'function'
+    ) {
+      return crypto.randomUUID();
+    }
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+      const r = (Math.random() * 16) | 0;
+      const v = c === 'x' ? r : (r & 0x3) | 0x8;
+      return v.toString(16);
+    });
+  }
+
+  private resolveInsertLogId(
+    item: Extract<OfflineQueueItem, { kind: 'insert_set' }>
+  ): string {
+    return (
+      item.logId ??
+      (item as unknown as { tempId?: string }).tempId ??
+      item.payload.id ??
+      ''
+    );
+  }
+
+  private isPendingInsertInQueue(logId: string): boolean {
+    return this.readQueue().some(
+      (item) =>
+        item.kind === 'insert_set' && this.resolveInsertLogId(item) === logId
+    );
+  }
+
+  private hasPendingSessionCreate(sessionId: string): boolean {
+    return this.readQueue().some(
+      (item) => item.kind === 'create_session' && item.sessionId === sessionId
+    );
+  }
+
+  private getItemSessionId(item: OfflineQueueItem): string | null {
+    switch (item.kind) {
+      case 'create_session':
+      case 'complete_session':
+        return item.sessionId;
+      case 'insert_set':
+      case 'update_set':
+        return item.payload.session_id;
+      case 'delete_set':
+        return null;
+    }
+  }
+
+  private applyLocalWorkoutsFallback(): boolean {
+    const cache = this.readWorkoutsCache();
+    if (!cache) {
+      return false;
+    }
+
+    this.workouts.set(cache.active);
+    this.archivedWorkouts.set(cache.archived);
+    this.hasLoadedOnce = true;
+
+    const storedSession = this.readStoredActiveSession();
+    if (storedSession && !storedSession.completed_at) {
+      this.activeSession.set(storedSession);
+      this.recentSessions.update((list) =>
+        list.some((s) => s.id === storedSession.id)
+          ? list
+          : [storedSession, ...list]
+      );
+    }
+
+    return true;
+  }
+
+  private findWorkoutInCache(workoutId: string): WorkoutWithExercises | null {
+    const cache = this.readWorkoutsCache();
+    if (!cache) {
+      return null;
+    }
+    return (
+      cache.active.find((w) => w.id === workoutId) ??
+      cache.archived.find((w) => w.id === workoutId) ??
+      null
+    );
+  }
+
+  private readWorkoutsCache(): WorkoutsLocalCache | null {
+    if (typeof localStorage === 'undefined') {
+      return null;
+    }
+    try {
+      const raw = localStorage.getItem(WORKOUTS_CACHE_STORAGE_KEY);
+      if (!raw) {
+        return null;
+      }
+      const parsed = JSON.parse(raw) as Partial<WorkoutsLocalCache> | null;
+      if (
+        !parsed ||
+        !Array.isArray(parsed.active) ||
+        !Array.isArray(parsed.archived)
+      ) {
+        return null;
+      }
+      return {
+        active: parsed.active,
+        archived: parsed.archived,
+        cachedAt: typeof parsed.cachedAt === 'string' ? parsed.cachedAt : '',
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  private writeWorkoutsCache(
+    active: WorkoutWithExercises[],
+    archived: WorkoutWithExercises[]
+  ): void {
+    if (typeof localStorage === 'undefined') {
+      return;
+    }
+    try {
+      const payload: WorkoutsLocalCache = {
+        active,
+        archived,
+        cachedAt: new Date().toISOString(),
+      };
+      localStorage.setItem(WORKOUTS_CACHE_STORAGE_KEY, JSON.stringify(payload));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }
+
+  private clearLocalWorkoutsCache(): void {
+    this.workouts.set([]);
+    this.archivedWorkouts.set([]);
+    this.recentSessions.set([]);
+    this.activeSession.set(null);
+    this.errorMessage.set(null);
+    this.hasLoadedOnce = false;
+    this.lastLoadedAt = 0;
+    this.clearStoredSessionId();
+
+    if (typeof localStorage === 'undefined') {
+      return;
+    }
+    try {
+      localStorage.removeItem(WORKOUTS_CACHE_STORAGE_KEY);
+    } catch {
+      // Ignore storage errors
+    }
   }
 
   private readQueue(): OfflineQueueItem[] {
@@ -1078,6 +1536,37 @@ export class WorkoutService {
     }
   }
 
+  private readStoredActiveSession(): WorkoutSession | null {
+    if (typeof localStorage === 'undefined') {
+      return null;
+    }
+    try {
+      const raw = localStorage.getItem(ACTIVE_SESSION_DATA_STORAGE_KEY);
+      if (!raw) {
+        return null;
+      }
+      const parsed = JSON.parse(raw) as Partial<WorkoutSession> | null;
+      if (!parsed || typeof parsed.id !== 'string' || typeof parsed.workout_id !== 'string') {
+        return null;
+      }
+      return parsed as WorkoutSession;
+    } catch {
+      return null;
+    }
+  }
+
+  private storeActiveSession(session: WorkoutSession): void {
+    this.storeSessionId(session.id);
+    if (typeof localStorage === 'undefined') {
+      return;
+    }
+    try {
+      localStorage.setItem(ACTIVE_SESSION_DATA_STORAGE_KEY, JSON.stringify(session));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }
+
   private storeSessionId(sessionId: string): void {
     if (typeof localStorage === 'undefined') {
       return;
@@ -1095,6 +1584,7 @@ export class WorkoutService {
     }
     try {
       localStorage.removeItem(ACTIVE_SESSION_STORAGE_KEY);
+      localStorage.removeItem(ACTIVE_SESSION_DATA_STORAGE_KEY);
     } catch {
       // Ignore storage errors
     }

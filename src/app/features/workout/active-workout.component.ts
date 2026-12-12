@@ -52,7 +52,7 @@ interface SessionPersonalRecord {
     >
       <!-- Contextual Arcade Stage Header -->
       <header
-        class="sticky top-0 z-30 flex items-center justify-between gap-2 border-b border-outline-variant/80 bg-surface/90 px-4 py-3 backdrop-blur-xl"
+        class="sticky top-[env(safe-area-inset-top)] z-30 flex items-center justify-between gap-2 border-b border-outline-variant/80 bg-surface/90 px-4 py-3 backdrop-blur-xl"
       >
         <div class="flex min-w-0 items-center gap-3">
           <button
@@ -667,7 +667,11 @@ export class ActiveWorkoutComponent implements OnInit {
     }));
 
     if (!target.isWarmup && exercise.rest_seconds > 0) {
-      this.timerService.start(exercise.rest_seconds, exercise.name);
+      this.timerService.start(
+        exercise.rest_seconds,
+        exercise.name,
+        this.workout()?.id ?? ''
+      );
     }
 
     void this.workoutService
@@ -759,11 +763,18 @@ export class ActiveWorkoutComponent implements OnInit {
     this.sessionElapsedSeconds.set(0);
 
     try {
+      void this.timerService.syncFromNative();
       const loadedWorkout = await this.workoutService.getWorkoutById(workoutId);
       if (!loadedWorkout) {
-        this.loadError.set('Scheda non trovata o non disponibile.');
+        if (!this.workoutService.isOnline()) {
+          this.timerService.deferOpenWorkoutUntilOnline(workoutId);
+        } else {
+          this.timerService.clearDeferredOpenWorkoutId();
+        }
+        await this.router.navigate(['/']);
         return;
       }
+      this.timerService.clearDeferredOpenWorkoutId();
       this.workout.set(loadedWorkout);
 
       const { session, existingLogs } =
@@ -833,7 +844,11 @@ export class ActiveWorkoutComponent implements OnInit {
         rpe: existing?.rpe ?? null,
         isWarmup: existing?.is_warmup ?? false,
         completed: Boolean(existing),
-        syncStatus: existing ? 'synced' : 'idle',
+        syncStatus: existing
+          ? this.workoutService.isSetPendingSync(existing.id)
+            ? 'pending'
+            : 'synced'
+          : 'idle',
         previousWeightKg: prev?.weight_kg ?? null,
         previousReps: prev?.reps ?? null,
       });
