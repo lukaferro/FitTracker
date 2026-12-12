@@ -16,6 +16,7 @@ final class RestTimerStore {
     private static final String KEY_EXERCISE_NAME = "exercise_name";
     private static final String KEY_WORKOUT_ID = "workout_id";
     private static final String KEY_PENDING_OPEN_WORKOUT_ID = "pending_open_workout_id";
+    private static final String KEY_STARTUP_PERMS_PROMPTED = "startup_perms_prompted";
 
     private static final String KEY_LABEL_PAUSE = "label_pause";
     private static final String KEY_LABEL_RESUME = "label_resume";
@@ -186,5 +187,13 @@ final class RestTimerStore {
 
     static void clearPendingOpenWorkoutId(Context context) {
         prefs(context).edit().remove(KEY_PENDING_OPEN_WORKOUT_ID).commit();
+    }
+
+    static boolean hasPromptedStartupPermissions(Context context) {
+        return prefs(context).getBoolean(KEY_STARTUP_PERMS_PROMPTED, false);
+    }
+
+    static void setPromptedStartupPermissions(Context context, boolean prompted) {
+        prefs(context).edit().putBoolean(KEY_STARTUP_PERMS_PROMPTED, prompted).commit();
     }
 }

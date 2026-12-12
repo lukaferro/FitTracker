@@ -95,6 +95,10 @@ function createMockNativeBridge(isNative: boolean) {
       workoutId: null as string | null,
     })),
     clearPendingWorkoutId: vi.fn(async () => undefined),
+    requestPermissionsIfNeeded: vi.fn(async () => ({
+      notificationsGranted: true,
+      exactAlarmGranted: true,
+    })),
     addListener: vi.fn(async (eventName: string, cb: unknown) => {
       if (eventName === 'restTimerStateChanged') {
         listeners.stateChanged.push(
@@ -198,11 +202,13 @@ describe('TimerService (RestTimerNative Android bridge)', () => {
     const service = TestBed.inject(TimerService);
 
     service.start(60, 'Squat', 'wk-1');
+    await service.requestNativePermissionsOnStartup();
     service.addSeconds(15);
     service.togglePause();
     service.skip();
     await flushMicrotasks();
 
+    expect(plugin.requestPermissionsIfNeeded).not.toHaveBeenCalled();
     expect(plugin.start).not.toHaveBeenCalled();
     expect(plugin.pause).not.toHaveBeenCalled();
     expect(plugin.addSeconds).not.toHaveBeenCalled();
@@ -321,5 +327,18 @@ describe('TimerService (RestTimerNative Android bridge)', () => {
     });
     expect(service.isActive()).toBe(false);
     expect(mock.plugin.cancel).not.toHaveBeenCalled();
+  });
+
+  it('requests notification and exact alarm permissions on native startup', async () => {
+    const mock = createMockNativeBridge(true);
+    TestBed.configureTestingModule({
+      providers: [{ provide: REST_TIMER_NATIVE_BRIDGE, useValue: mock.bridge }],
+    });
+    const service = TestBed.inject(TimerService);
+
+    await service.requestNativePermissionsOnStartup();
+    expect(mock.plugin.requestPermissionsIfNeeded).toHaveBeenCalledWith({
+      source: 'startup',
+    });
   });
 });

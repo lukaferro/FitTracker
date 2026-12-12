@@ -1,12 +1,19 @@
 package com.lucaferro.fittracker;
 
 import android.Manifest;
+import android.app.AlarmManager;
+import android.content.Context;
+import android.content.Intent;
+import android.net.Uri;
 import android.os.Build;
+import android.provider.Settings;
+import androidx.activity.result.ActivityResult;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.PermissionState;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
@@ -94,22 +101,110 @@ public class RestTimerNativePlugin extends Plugin {
         }
     }
 
+    private boolean needsNotificationPermission() {
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+            && getPermissionState(NOTIFICATIONS_ALIAS) != PermissionState.GRANTED;
+    }
+
+    private boolean canScheduleExactAlarms() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            return true;
+        }
+        AlarmManager am = (AlarmManager) getContext().getSystemService(Context.ALARM_SERVICE);
+        return am == null || am.canScheduleExactAlarms();
+    }
+
+    private JSObject buildPermissionResult() {
+        JSObject res = new JSObject();
+        res.put("notificationsGranted", !needsNotificationPermission());
+        res.put("exactAlarmGranted", canScheduleExactAlarms());
+        return res;
+    }
+
+    private boolean launchExactAlarmSettings(PluginCall call, String callbackName) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || canScheduleExactAlarms()) {
+            return false;
+        }
+        try {
+            Intent intent = new Intent(
+                Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                Uri.parse("package:" + getContext().getPackageName())
+            );
+            startActivityForResult(call, intent, callbackName);
+            return true;
+        } catch (Exception ex) {
+            return false;
+        }
+    }
+
+    @PluginMethod
+    public void requestPermissionsIfNeeded(PluginCall call) {
+        if (RestTimerStore.hasPromptedStartupPermissions(getContext())) {
+            call.resolve(buildPermissionResult());
+            return;
+        }
+
+        RestTimerStore.setPromptedStartupPermissions(getContext(), true);
+        if (needsNotificationPermission()) {
+            requestPermissionForAlias(
+                NOTIFICATIONS_ALIAS,
+                call,
+                "afterStartupNotificationsPermission"
+            );
+            return;
+        }
+
+        if (launchExactAlarmSettings(call, "afterStartupExactAlarmActivity")) {
+            return;
+        }
+        call.resolve(buildPermissionResult());
+    }
+
+    @PermissionCallback
+    private void afterStartupNotificationsPermission(PluginCall call) {
+        if (launchExactAlarmSettings(call, "afterStartupExactAlarmActivity")) {
+            return;
+        }
+        call.resolve(buildPermissionResult());
+    }
+
+    @ActivityCallback
+    private void afterStartupExactAlarmActivity(PluginCall call, ActivityResult result) {
+        call.resolve(buildPermissionResult());
+    }
+
     @PluginMethod
     public void start(PluginCall call) {
-        if (
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
-                && getPermissionState(NOTIFICATIONS_ALIAS) != PermissionState.GRANTED
-                && !permissionPromptAttempted
-        ) {
-            permissionPromptAttempted = true;
-            requestPermissionForAlias(NOTIFICATIONS_ALIAS, call, "startAfterPermission");
-            return;
+        if (!permissionPromptAttempted) {
+            if (needsNotificationPermission()) {
+                permissionPromptAttempted = true;
+                requestPermissionForAlias(
+                    NOTIFICATIONS_ALIAS,
+                    call,
+                    "startAfterNotificationsPermission"
+                );
+                return;
+            }
+            if (!canScheduleExactAlarms()) {
+                permissionPromptAttempted = true;
+                if (launchExactAlarmSettings(call, "startAfterExactAlarmActivity")) {
+                    return;
+                }
+            }
         }
         performStart(call);
     }
 
     @PermissionCallback
-    private void startAfterPermission(PluginCall call) {
+    private void startAfterNotificationsPermission(PluginCall call) {
+        if (launchExactAlarmSettings(call, "startAfterExactAlarmActivity")) {
+            return;
+        }
+        performStart(call);
+    }
+
+    @ActivityCallback
+    private void startAfterExactAlarmActivity(PluginCall call, ActivityResult result) {
         performStart(call);
     }
 

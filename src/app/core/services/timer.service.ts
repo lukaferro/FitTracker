@@ -52,6 +52,10 @@ export interface RestTimerNativePlugin {
   getState(): Promise<RestTimerNativeState>;
   getPendingWorkoutId(): Promise<{ workoutId?: string | null }>;
   clearPendingWorkoutId(): Promise<void>;
+  requestPermissionsIfNeeded?(options?: { source?: string }): Promise<{
+    notificationsGranted: boolean;
+    exactAlarmGranted: boolean;
+  }>;
   addListener(
     eventName: 'restTimerStateChanged',
     listenerFunc: (state: RestTimerNativeState) => void
@@ -282,6 +286,22 @@ export class TimerService {
       void this.nativeBridge.plugin
         .clearPendingWorkoutId()
         .catch(() => undefined);
+    }
+  }
+
+  async requestNativePermissionsOnStartup(): Promise<void> {
+    if (
+      !this.nativeBridge.isNative() ||
+      typeof this.nativeBridge.plugin.requestPermissionsIfNeeded !== 'function'
+    ) {
+      return;
+    }
+    try {
+      await this.nativeBridge.plugin.requestPermissionsIfNeeded({
+        source: 'startup',
+      });
+    } catch {
+      // Ignore permission prompt failures
     }
   }
 

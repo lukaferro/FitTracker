@@ -44,6 +44,7 @@ export class App implements OnInit {
         void this.userPreferences.loadPreferences();
         void this.workoutService.loadWorkoutsAndHistory();
         void this.historyService.loadHistory();
+        void this.timerService.requestNativePermissionsOnStartup();
       }
     });
 
