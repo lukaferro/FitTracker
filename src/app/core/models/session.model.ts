@@ -22,6 +22,7 @@ export interface SetLog {
 }
 
 export interface NewSetLog {
+  id?: string;
   session_id: string;
   exercise_id: string;
   set_number: number;
@@ -57,8 +58,15 @@ export interface ExerciseHistorySummary {
 
 export type OfflineQueueItem =
   | {
+      kind: 'create_session';
+      sessionId: string;
+      workoutId: string;
+      startedAt: string;
+      enqueuedAt: string;
+    }
+  | {
       kind: 'insert_set';
-      tempId: string;
+      logId: string;
       payload: NewSetLog;
       enqueuedAt: string;
     }

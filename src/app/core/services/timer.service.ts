@@ -1,13 +1,58 @@
-import { computed, DestroyRef, inject, Injectable, signal } from '@angular/core';
+import {
+  computed,
+  DestroyRef,
+  inject,
+  InjectionToken,
+  Injectable,
+  signal,
+} from '@angular/core';
+import { Capacitor } from '@capacitor/core';
+import {
+  LocalNotifications,
+  type LocalNotificationsPlugin,
+} from '@capacitor/local-notifications';
+import { I18nService } from '../../features/shared/i18n.service';
+
+export const REST_TIMER_NOTIFICATION_ID = 1001;
+export const REST_TIMER_CHANNEL_ID = 'fittracker_rest_timer';
+
+export interface RestNotificationBridge {
+  isNative: () => boolean;
+  plugin: Pick<
+    LocalNotificationsPlugin,
+    | 'checkPermissions'
+    | 'requestPermissions'
+    | 'checkExactNotificationSetting'
+    | 'createChannel'
+    | 'schedule'
+    | 'cancel'
+  >;
+}
+
+export const REST_NOTIFICATION_BRIDGE = new InjectionToken<RestNotificationBridge>(
+  'REST_NOTIFICATION_BRIDGE',
+  {
+    providedIn: 'root',
+    factory: () => ({
+      isNative: () => Capacitor.isNativePlatform(),
+      plugin: LocalNotifications,
+    }),
+  }
+);
 
 @Injectable({
   providedIn: 'root',
 })
 export class TimerService {
   private readonly destroyRef = inject(DestroyRef);
+  private readonly i18n = inject(I18nService);
+  private readonly notificationBridge = inject(REST_NOTIFICATION_BRIDGE);
 
   private intervalId: ReturnType<typeof setInterval> | null = null;
   private endsAt = 0;
+  private notificationGeneration = 0;
+  private permissionPromptAttempted = false;
+  private channelCreated = false;
 
   readonly remainingSeconds = signal(0);
   readonly totalSeconds = signal(0);
@@ -35,7 +80,10 @@ export class TimerService {
   });
 
   constructor() {
-    this.destroyRef.onDestroy(() => this.clearTimerInterval());
+    this.destroyRef.onDestroy(() => {
+      this.clearTimerInterval();
+      this.cancelNativeRestNotification();
+    });
   }
 
   start(seconds: number, exerciseName = ''): void {
@@ -48,6 +96,7 @@ export class TimerService {
     this.isRunning.set(true);
     this.endsAt = Date.now() + clamped * 1000;
     this.startTicker();
+    void this.scheduleNativeRestNotification(this.endsAt, exerciseName);
   }
 
   addSeconds(delta: number): void {
@@ -68,6 +117,7 @@ export class TimerService {
 
     if (!this.isPaused()) {
       this.endsAt = Date.now() + nextRemaining * 1000;
+      void this.scheduleNativeRestNotification(this.endsAt, this.exerciseName());
     }
   }
 
@@ -81,11 +131,13 @@ export class TimerService {
       this.isRunning.set(true);
       this.endsAt = Date.now() + this.remainingSeconds() * 1000;
       this.startTicker();
+      void this.scheduleNativeRestNotification(this.endsAt, this.exerciseName());
     } else {
       this.syncRemainingFromClock();
       this.clearTimerInterval();
       this.isPaused.set(true);
       this.isRunning.set(false);
+      this.cancelNativeRestNotification();
     }
   }
 
@@ -119,12 +171,140 @@ export class TimerService {
 
   private resetState(): void {
     this.clearTimerInterval();
+    this.cancelNativeRestNotification();
     this.remainingSeconds.set(0);
     this.totalSeconds.set(0);
     this.isRunning.set(false);
     this.isPaused.set(false);
     this.exerciseName.set('');
     this.endsAt = 0;
+  }
+
+  private async scheduleNativeRestNotification(
+    targetEndsAtMs: number,
+    exerciseName: string
+  ): Promise<void> {
+    const generation = ++this.notificationGeneration;
+    if (!this.notificationBridge.isNative()) {
+      return;
+    }
+
+    const plugin = this.notificationBridge.plugin;
+    try {
+      const hasPermission = await this.ensureNativeNotificationPermission(plugin);
+      if (
+        !hasPermission ||
+        generation !== this.notificationGeneration ||
+        !this.isRunning() ||
+        this.isPaused()
+      ) {
+        return;
+      }
+
+      await this.ensureRestNotificationChannel(plugin);
+      if (
+        generation !== this.notificationGeneration ||
+        !this.isRunning() ||
+        this.isPaused()
+      ) {
+        return;
+      }
+
+      let exactAllowed = false;
+      try {
+        const exactStatus = await plugin.checkExactNotificationSetting();
+        exactAllowed = exactStatus?.exact_alarm === 'granted';
+      } catch {
+        exactAllowed = false;
+      }
+
+      if (
+        generation !== this.notificationGeneration ||
+        !this.isRunning() ||
+        this.isPaused()
+      ) {
+        return;
+      }
+
+      const isIt = this.i18n.lang() === 'it';
+      const cleanName = exerciseName.trim();
+      const title = isIt ? 'Recupero terminato' : 'Rest complete';
+      const body = cleanName
+        ? isIt
+          ? `Pronto per la prossima serie di ${cleanName}`
+          : `Ready for your next set of ${cleanName}`
+        : isIt
+          ? 'Pronto per la prossima serie'
+          : 'Ready for your next set';
+
+      await plugin.schedule({
+        notifications: [
+          {
+            id: REST_TIMER_NOTIFICATION_ID,
+            title,
+            body,
+            channelId: REST_TIMER_CHANNEL_ID,
+            schedule: {
+              at: new Date(targetEndsAtMs),
+              allowWhileIdle: true,
+            },
+            isExactNotification: exactAllowed,
+            autoCancel: true,
+          },
+        ],
+      });
+    } catch {
+      // Native notification failures must not interrupt the workout rest timer
+    }
+  }
+
+  private async ensureNativeNotificationPermission(
+    plugin: RestNotificationBridge['plugin']
+  ): Promise<boolean> {
+    const current = await plugin.checkPermissions();
+    if (current.display === 'granted') {
+      return true;
+    }
+    if (this.permissionPromptAttempted) {
+      return false;
+    }
+    this.permissionPromptAttempted = true;
+    const requested = await plugin.requestPermissions();
+    return requested.display === 'granted';
+  }
+
+  private async ensureRestNotificationChannel(
+    plugin: RestNotificationBridge['plugin']
+  ): Promise<void> {
+    if (this.channelCreated) {
+      return;
+    }
+    try {
+      await plugin.createChannel({
+        id: REST_TIMER_CHANNEL_ID,
+        name: 'Timer Recupero',
+        description: 'Avviso al termine del recupero tra le serie',
+        importance: 4,
+        visibility: 1,
+        vibration: true,
+      });
+      this.channelCreated = true;
+    } catch {
+      // Channel creation may be a no-op or unsupported on some devices
+    }
+  }
+
+  private cancelNativeRestNotification(): void {
+    this.notificationGeneration += 1;
+    if (!this.notificationBridge.isNative()) {
+      return;
+    }
+
+    void this.notificationBridge.plugin
+      .cancel({
+        notifications: [{ id: REST_TIMER_NOTIFICATION_ID }],
+      })
+      .catch(() => undefined);
   }
 
   private clearTimerInterval(): void {

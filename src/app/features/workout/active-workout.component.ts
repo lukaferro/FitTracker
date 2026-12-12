@@ -833,7 +833,11 @@ export class ActiveWorkoutComponent implements OnInit {
         rpe: existing?.rpe ?? null,
         isWarmup: existing?.is_warmup ?? false,
         completed: Boolean(existing),
-        syncStatus: existing ? 'synced' : 'idle',
+        syncStatus: existing
+          ? this.workoutService.isSetPendingSync(existing.id)
+            ? 'pending'
+            : 'synced'
+          : 'idle',
         previousWeightKg: prev?.weight_kg ?? null,
         previousReps: prev?.reps ?? null,
       });

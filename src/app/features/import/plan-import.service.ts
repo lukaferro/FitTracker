@@ -766,13 +766,21 @@ export class PlanImportService {
       .trim();
   }
 
+  resolvePdfWorkerSrc(
+    baseUri: string = typeof document !== 'undefined' && document.baseURI
+      ? document.baseURI
+      : 'http://localhost/'
+  ): string {
+    return new URL('assets/pdfjs/pdf.worker.min.mjs', baseUri).toString();
+  }
+
   private async extractPdfText(buffer: ArrayBuffer): Promise<string> {
     try {
       // Dynamic import to avoid SSR issues and reduce bundle size
       const pdfjsLib = await import('pdfjs-dist');
       
-      // Configure worker for browser/Capacitor environment
-      pdfjsLib.GlobalWorkerOptions.workerSrc = `https://cdnjs.cloudflare.com/ajax/libs/pdf.js/${pdfjsLib.version}/pdf.worker.min.mjs`;
+      // Configure bundled worker for offline browser/Capacitor environment
+      pdfjsLib.GlobalWorkerOptions.workerSrc = this.resolvePdfWorkerSrc();
 
       const loadingTask = pdfjsLib.getDocument({ data: buffer });
       const pdf = await loadingTask.promise;
