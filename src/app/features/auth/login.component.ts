@@ -14,7 +14,7 @@ import { LfLogoComponent } from '../shared/lf-logo.component';
   imports: [LfLogoComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="relative flex min-h-dvh flex-col justify-center px-4 py-8">
+    <div class="relative flex min-h-[calc(100dvh-env(safe-area-inset-top))] flex-col justify-center px-4 py-4">
       <div class="mb-4 flex items-center justify-between">
         <div class="flex items-center gap-3">
           <app-lf-logo />

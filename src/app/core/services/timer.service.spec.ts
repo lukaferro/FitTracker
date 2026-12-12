@@ -1,32 +1,127 @@
 import { TestBed } from '@angular/core/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  REST_NOTIFICATION_BRIDGE,
-  REST_TIMER_NOTIFICATION_ID,
-  type RestNotificationBridge,
+  REST_TIMER_NATIVE_BRIDGE,
+  type RestTimerNativeBridge,
+  type RestTimerNativeState,
   TimerService,
 } from './timer.service';
 
-function createMockBridge(isNative: boolean) {
+interface ListenerRegistry {
+  stateChanged: ((state: RestTimerNativeState) => void)[];
+  openWorkout: ((payload: { workoutId?: string | null }) => void)[];
+}
+
+function createMockNativeBridge(isNative: boolean) {
+  const listeners: ListenerRegistry = {
+    stateChanged: [],
+    openWorkout: [],
+  };
+
+  let currentState: RestTimerNativeState = {
+    active: false,
+    running: false,
+    paused: false,
+    endsAt: 0,
+    remainingSeconds: 0,
+    totalSeconds: 0,
+    exerciseName: '',
+    workoutId: '',
+  };
+
   const plugin = {
-    checkPermissions: vi.fn().mockResolvedValue({ display: 'prompt' }),
-    requestPermissions: vi.fn().mockResolvedValue({ display: 'granted' }),
-    checkExactNotificationSetting: vi
-      .fn()
-      .mockResolvedValue({ exact_alarm: 'denied' }),
-    createChannel: vi.fn().mockResolvedValue(undefined),
-    schedule: vi.fn().mockResolvedValue({
-      notifications: [{ id: REST_TIMER_NOTIFICATION_ID }],
+    start: vi.fn(
+      async (opts: {
+        seconds: number;
+        exerciseName: string;
+        workoutId: string;
+      }) => {
+        currentState = {
+          active: true,
+          running: true,
+          paused: false,
+          endsAt: Date.now() + opts.seconds * 1000,
+          remainingSeconds: opts.seconds,
+          totalSeconds: opts.seconds,
+          exerciseName: opts.exerciseName,
+          workoutId: opts.workoutId,
+        };
+        return { ...currentState };
+      }
+    ),
+    pause: vi.fn(async () => {
+      currentState = {
+        ...currentState,
+        running: false,
+        paused: true,
+        endsAt: 0,
+      };
+      return { ...currentState };
     }),
-    cancel: vi.fn().mockResolvedValue(undefined),
+    resume: vi.fn(async () => {
+      currentState = {
+        ...currentState,
+        running: true,
+        paused: false,
+        endsAt: Date.now() + currentState.remainingSeconds * 1000,
+      };
+      return { ...currentState };
+    }),
+    addSeconds: vi.fn(async ({ delta }: { delta: number }) => {
+      const next = Math.max(0, currentState.remainingSeconds + delta);
+      currentState = {
+        ...currentState,
+        remainingSeconds: next,
+        totalSeconds: Math.max(currentState.totalSeconds, next),
+        endsAt: currentState.paused ? 0 : Date.now() + next * 1000,
+      };
+      return { ...currentState };
+    }),
+    cancel: vi.fn(async () => {
+      currentState = {
+        active: false,
+        running: false,
+        paused: false,
+        endsAt: 0,
+        remainingSeconds: 0,
+        totalSeconds: 0,
+        exerciseName: '',
+        workoutId: '',
+      };
+      return { ...currentState };
+    }),
+    getState: vi.fn(async () => ({ ...currentState })),
+    getPendingWorkoutId: vi.fn(async () => ({
+      workoutId: null as string | null,
+    })),
+    clearPendingWorkoutId: vi.fn(async () => undefined),
+    addListener: vi.fn(async (eventName: string, cb: unknown) => {
+      if (eventName === 'restTimerStateChanged') {
+        listeners.stateChanged.push(
+          cb as (state: RestTimerNativeState) => void
+        );
+      } else if (eventName === 'restTimerOpenWorkout') {
+        listeners.openWorkout.push(
+          cb as (payload: { workoutId?: string | null }) => void
+        );
+      }
+      return { remove: vi.fn(async () => undefined) };
+    }),
   };
 
-  const bridge: RestNotificationBridge = {
+  const bridge: RestTimerNativeBridge = {
     isNative: () => isNative,
-    plugin: plugin as unknown as RestNotificationBridge['plugin'],
+    plugin: plugin as unknown as RestTimerNativeBridge['plugin'],
   };
 
-  return { bridge, plugin };
+  return {
+    bridge,
+    plugin,
+    listeners,
+    setState(next: RestTimerNativeState) {
+      currentState = { ...next };
+    },
+  };
 }
 
 async function flushMicrotasks(): Promise<void> {
@@ -35,7 +130,7 @@ async function flushMicrotasks(): Promise<void> {
   }
 }
 
-describe('TimerService', () => {
+describe('TimerService (Web)', () => {
   let service: TimerService;
 
   beforeEach(() => {
@@ -87,110 +182,144 @@ describe('TimerService', () => {
   });
 });
 
-describe('TimerService local notifications', () => {
+describe('TimerService (RestTimerNative Android bridge)', () => {
   afterEach(() => {
     vi.useRealTimers();
   });
 
-  it('does not invoke LocalNotifications on web platform', async () => {
+  it('does not call RestTimerNative when running on web', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-12-04T12:00:00Z'));
-    const { bridge, plugin } = createMockBridge(false);
+    const { bridge, plugin } = createMockNativeBridge(false);
 
     TestBed.configureTestingModule({
-      providers: [{ provide: REST_NOTIFICATION_BRIDGE, useValue: bridge }],
+      providers: [{ provide: REST_TIMER_NATIVE_BRIDGE, useValue: bridge }],
     });
     const service = TestBed.inject(TimerService);
 
-    service.start(60, 'Squat');
+    service.start(60, 'Squat', 'wk-1');
     service.addSeconds(15);
+    service.togglePause();
     service.skip();
     await flushMicrotasks();
 
-    expect(plugin.checkPermissions).not.toHaveBeenCalled();
-    expect(plugin.schedule).not.toHaveBeenCalled();
+    expect(plugin.start).not.toHaveBeenCalled();
+    expect(plugin.pause).not.toHaveBeenCalled();
+    expect(plugin.addSeconds).not.toHaveBeenCalled();
     expect(plugin.cancel).not.toHaveBeenCalled();
+    expect(plugin.getState).not.toHaveBeenCalled();
   });
 
-  it('requests permission on first use and schedules inexact allowWhileIdle when exact alarm is denied', async () => {
+  it('delegates start, pause, resume, addSeconds, and skip to RestTimerNative', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-12-04T12:00:00Z'));
-    const { bridge, plugin } = createMockBridge(true);
+    const { bridge, plugin } = createMockNativeBridge(true);
 
     TestBed.configureTestingModule({
-      providers: [{ provide: REST_NOTIFICATION_BRIDGE, useValue: bridge }],
+      providers: [{ provide: REST_TIMER_NATIVE_BRIDGE, useValue: bridge }],
     });
     const service = TestBed.inject(TimerService);
-
-    service.start(90, 'Panca Piana');
     await flushMicrotasks();
 
-    expect(plugin.checkPermissions).toHaveBeenCalledTimes(1);
-    expect(plugin.requestPermissions).toHaveBeenCalledTimes(1);
-    expect(plugin.createChannel).toHaveBeenCalledTimes(1);
-    expect(plugin.checkExactNotificationSetting).toHaveBeenCalledTimes(1);
-    expect(plugin.schedule).toHaveBeenCalledTimes(1);
+    service.start(90, 'Panca Piana', 'wk-upper');
+    await flushMicrotasks();
 
-    const scheduled = plugin.schedule.mock.calls[0][0].notifications[0];
-    expect(scheduled.id).toBe(REST_TIMER_NOTIFICATION_ID);
-    expect(scheduled.schedule.allowWhileIdle).toBe(true);
-    expect(scheduled.isExactNotification).toBe(false);
-    expect(scheduled.schedule.at.getTime()).toBe(
-      new Date('2026-12-04T12:01:30Z').getTime()
-    );
-    expect(scheduled.body).toContain('Panca Piana');
+    expect(plugin.start).toHaveBeenCalledTimes(1);
+    expect(plugin.start.mock.calls[0][0]).toMatchObject({
+      seconds: 90,
+      exerciseName: 'Panca Piana',
+      workoutId: 'wk-upper',
+    });
+    expect(service.isActive()).toBe(true);
+    expect(service.isRunning()).toBe(true);
+
+    service.togglePause();
+    await flushMicrotasks();
+    expect(plugin.pause).toHaveBeenCalledTimes(1);
+    expect(service.isPaused()).toBe(true);
+    expect(service.isRunning()).toBe(false);
+
+    service.togglePause();
+    await flushMicrotasks();
+    expect(plugin.resume).toHaveBeenCalledTimes(1);
+    expect(service.isPaused()).toBe(false);
+    expect(service.isRunning()).toBe(true);
+
+    service.addSeconds(15);
+    await flushMicrotasks();
+    expect(plugin.addSeconds).toHaveBeenCalledWith({ delta: 15 });
+    expect(service.remainingSeconds()).toBe(105);
 
     service.skip();
     await flushMicrotasks();
-    expect(plugin.cancel).toHaveBeenCalledWith({
-      notifications: [{ id: REST_TIMER_NOTIFICATION_ID }],
-    });
+    expect(plugin.cancel).toHaveBeenCalledWith({ emitEvent: false });
+    expect(service.isActive()).toBe(false);
   });
 
-  it('reschedules on addSeconds/resume and cancels on pause and foreground completion', async () => {
+  it('restores active timer state on cold start and reacts to native notification actions', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-12-04T12:00:00Z'));
-    const { bridge, plugin } = createMockBridge(true);
-    plugin.checkPermissions.mockResolvedValue({ display: 'granted' });
-    plugin.checkExactNotificationSetting.mockResolvedValue({
-      exact_alarm: 'granted',
+    const mock = createMockNativeBridge(true);
+    mock.setState({
+      active: true,
+      running: false,
+      paused: true,
+      endsAt: 0,
+      remainingSeconds: 42,
+      totalSeconds: 90,
+      exerciseName: 'Rematore',
+      workoutId: 'wk-pull',
     });
+    mock.plugin.getPendingWorkoutId.mockResolvedValue({ workoutId: 'wk-pull' });
 
     TestBed.configureTestingModule({
-      providers: [{ provide: REST_NOTIFICATION_BRIDGE, useValue: bridge }],
+      providers: [{ provide: REST_TIMER_NATIVE_BRIDGE, useValue: mock.bridge }],
     });
     const service = TestBed.inject(TimerService);
-
-    service.start(20, 'Military Press');
     await flushMicrotasks();
-    expect(plugin.schedule).toHaveBeenCalledTimes(1);
-    expect(plugin.schedule.mock.calls[0][0].notifications[0].isExactNotification).toBe(
-      true
-    );
 
-    // Pause cancels notification
-    service.togglePause();
-    await flushMicrotasks();
-    expect(plugin.cancel).toHaveBeenCalledTimes(1);
+    expect(service.isActive()).toBe(true);
+    expect(service.isPaused()).toBe(true);
+    expect(service.remainingSeconds()).toBe(42);
+    expect(service.formattedTime()).toBe('00:42');
+    expect(service.exerciseName()).toBe('Rematore');
+    expect(service.pendingOpenWorkoutId()).toBe('wk-pull');
 
-    // Resume reschedules
-    vi.advanceTimersByTime(5000);
-    service.togglePause();
-    await flushMicrotasks();
-    expect(plugin.schedule).toHaveBeenCalledTimes(2);
+    // Notification action resumes and updates state via listener
+    mock.listeners.stateChanged[0]?.({
+      active: true,
+      running: true,
+      paused: false,
+      endsAt: Date.now() + 42000,
+      remainingSeconds: 42,
+      totalSeconds: 90,
+      exerciseName: 'Rematore',
+      workoutId: 'wk-pull',
+    });
+    expect(service.isPaused()).toBe(false);
+    expect(service.isRunning()).toBe(true);
 
-    // Adding seconds reschedules with updated timestamp
-    service.addSeconds(15);
-    await flushMicrotasks();
-    expect(plugin.schedule).toHaveBeenCalledTimes(3);
-    const updatedScheduledAt =
-      plugin.schedule.mock.calls[2][0].notifications[0].schedule.at.getTime();
-    expect(updatedScheduledAt).toBe(Date.now() + 35 * 1000);
+    // Notification tap while running emits open workout event
+    mock.listeners.openWorkout[0]?.({ workoutId: 'wk-legs' });
+    expect(service.pendingOpenWorkoutId()).toBe('wk-legs');
 
-    // Foreground completion cancels pending notification
-    vi.advanceTimersByTime(35500);
-    await flushMicrotasks();
+    service.clearPendingOpenWorkoutId();
+    expect(service.pendingOpenWorkoutId()).toBeNull();
+    expect(mock.plugin.clearPendingWorkoutId).toHaveBeenCalledTimes(1);
+
+    // Native alarm completion clears timer cleanly without re-calling cancel
+    mock.listeners.stateChanged[0]?.({
+      active: false,
+      running: false,
+      paused: false,
+      endsAt: 0,
+      remainingSeconds: 0,
+      totalSeconds: 0,
+      exerciseName: '',
+      workoutId: '',
+      completed: true,
+    });
     expect(service.isActive()).toBe(false);
-    expect(plugin.cancel).toHaveBeenCalledTimes(2);
+    expect(mock.plugin.cancel).not.toHaveBeenCalled();
   });
 });

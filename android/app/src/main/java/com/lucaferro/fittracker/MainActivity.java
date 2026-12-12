@@ -4,12 +4,16 @@ import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.animation.AnimatorSet;
 import android.animation.ObjectAnimator;
+import android.content.Intent;
 import android.os.Bundle;
 import android.view.View;
 import android.view.animation.AccelerateInterpolator;
 import androidx.activity.EdgeToEdge;
 import androidx.activity.OnBackPressedCallback;
+import androidx.core.graphics.Insets;
 import androidx.core.splashscreen.SplashScreen;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
 import com.getcapacitor.BridgeActivity;
 import java.util.ArrayList;
 import java.util.List;
@@ -20,8 +24,18 @@ public class MainActivity extends BridgeActivity {
     protected void onCreate(Bundle savedInstanceState) {
         SplashScreen splashScreen = SplashScreen.installSplashScreen(this);
         registerPlugin(AppUpdaterPlugin.class);
+        registerPlugin(RestTimerNativePlugin.class);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
+        View contentView = findViewById(android.R.id.content);
+        if (contentView != null) {
+            ViewCompat.setOnApplyWindowInsetsListener(contentView, (v, windowInsets) -> {
+                Insets imeInsets = windowInsets.getInsets(WindowInsetsCompat.Type.ime());
+                v.setPadding(0, 0, 0, imeInsets.bottom);
+                return windowInsets;
+            });
+        }
+        handleRestTimerIntent(getIntent(), false);
 
         splashScreen.setOnExitAnimationListener(splashScreenView -> {
             try {
@@ -103,5 +117,26 @@ public class MainActivity extends BridgeActivity {
                 }
             }
         });
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleRestTimerIntent(intent, true);
+    }
+
+    private void handleRestTimerIntent(Intent intent, boolean emitEvent) {
+        if (intent == null || !RestTimerController.ACTION_OPEN_WORKOUT.equals(intent.getAction())) {
+            return;
+        }
+        String workoutId = intent.getStringExtra(RestTimerController.EXTRA_WORKOUT_ID);
+        if (workoutId != null && !workoutId.trim().isEmpty()) {
+            String trimmed = workoutId.trim();
+            RestTimerStore.setPendingOpenWorkoutId(this, trimmed);
+            if (emitEvent) {
+                RestTimerNativePlugin.emitOpenWorkout(trimmed);
+            }
+        }
     }
 }

@@ -13,7 +13,7 @@ const TRANSLATIONS = {
     'header.scoresTitle': 'PUNTEGGI',
     'header.characterTitle': 'PERSONAGGIO',
     'nav.arcade': 'HOME',
-    'nav.stats': 'STATISTICHE',
+    'nav.stats': 'COACH',
     'nav.scores': 'STORICO',
 
     // Home HUD
@@ -254,7 +254,7 @@ const TRANSLATIONS = {
     'header.scoresTitle': 'HIGH SCORES',
     'header.characterTitle': 'CHARACTER',
     'nav.arcade': 'ARCADE',
-    'nav.stats': 'STATS',
+    'nav.stats': 'COACH',
     'nav.scores': 'SCORES',
 
     // Home HUD

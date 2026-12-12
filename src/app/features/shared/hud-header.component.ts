@@ -23,11 +23,7 @@ import { LfLogoComponent } from './lf-logo.component';
             {{ subtitle() ?? i18n.t('header.player') + ' · LVL ' + level() }}
           </span>
           <h1
-            [class]="
-              title().length > 9
-                ? 'font-display text-[15px] leading-5 font-bold tracking-tight whitespace-nowrap text-on-surface sm:text-[18px]'
-                : 'font-display text-[20px] leading-6 font-bold tracking-tight whitespace-nowrap text-on-surface sm:text-[22px]'
-            "
+            class="font-display text-[18px] leading-6 font-bold tracking-tight whitespace-nowrap text-on-surface sm:text-[22px]"
           >
             {{ title() }}
           </h1>

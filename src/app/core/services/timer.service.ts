@@ -6,39 +6,77 @@ import {
   Injectable,
   signal,
 } from '@angular/core';
-import { Capacitor } from '@capacitor/core';
 import {
-  LocalNotifications,
-  type LocalNotificationsPlugin,
-} from '@capacitor/local-notifications';
+  Capacitor,
+  type PluginListenerHandle,
+  registerPlugin,
+} from '@capacitor/core';
 import { I18nService } from '../../features/shared/i18n.service';
 
-export const REST_TIMER_NOTIFICATION_ID = 1001;
-export const REST_TIMER_CHANNEL_ID = 'fittracker_rest_timer';
-
-export interface RestNotificationBridge {
-  isNative: () => boolean;
-  plugin: Pick<
-    LocalNotificationsPlugin,
-    | 'checkPermissions'
-    | 'requestPermissions'
-    | 'checkExactNotificationSetting'
-    | 'createChannel'
-    | 'schedule'
-    | 'cancel'
-  >;
+export interface RestTimerNativeLabels {
+  pause: string;
+  resume: string;
+  add15: string;
+  skip: string;
+  pausedPrefix: string;
+  runningSubtitle: string;
+  fallbackTitle: string;
+  finishedTitle: string;
+  finishedBody: string;
+  finishedBodyWithExercise: string;
 }
 
-export const REST_NOTIFICATION_BRIDGE = new InjectionToken<RestNotificationBridge>(
-  'REST_NOTIFICATION_BRIDGE',
-  {
+export interface RestTimerNativeState {
+  active: boolean;
+  running: boolean;
+  paused: boolean;
+  endsAt: number;
+  remainingSeconds: number;
+  totalSeconds: number;
+  exerciseName: string;
+  workoutId: string;
+  completed?: boolean;
+}
+
+export interface RestTimerNativePlugin {
+  start(options: {
+    seconds: number;
+    exerciseName: string;
+    workoutId: string;
+    labels: RestTimerNativeLabels;
+  }): Promise<RestTimerNativeState>;
+  pause(): Promise<RestTimerNativeState>;
+  resume(): Promise<RestTimerNativeState>;
+  addSeconds(options: { delta: number }): Promise<RestTimerNativeState>;
+  cancel(options?: { emitEvent?: boolean }): Promise<RestTimerNativeState>;
+  getState(): Promise<RestTimerNativeState>;
+  getPendingWorkoutId(): Promise<{ workoutId?: string | null }>;
+  clearPendingWorkoutId(): Promise<void>;
+  addListener(
+    eventName: 'restTimerStateChanged',
+    listenerFunc: (state: RestTimerNativeState) => void
+  ): Promise<PluginListenerHandle>;
+  addListener(
+    eventName: 'restTimerOpenWorkout',
+    listenerFunc: (payload: { workoutId?: string | null }) => void
+  ): Promise<PluginListenerHandle>;
+}
+
+export interface RestTimerNativeBridge {
+  isNative: () => boolean;
+  plugin: RestTimerNativePlugin;
+}
+
+const RestTimerNative = registerPlugin<RestTimerNativePlugin>('RestTimerNative');
+
+export const REST_TIMER_NATIVE_BRIDGE =
+  new InjectionToken<RestTimerNativeBridge>('REST_TIMER_NATIVE_BRIDGE', {
     providedIn: 'root',
     factory: () => ({
       isNative: () => Capacitor.isNativePlatform(),
-      plugin: LocalNotifications,
+      plugin: RestTimerNative,
     }),
-  }
-);
+  });
 
 @Injectable({
   providedIn: 'root',
@@ -46,19 +84,20 @@ export const REST_NOTIFICATION_BRIDGE = new InjectionToken<RestNotificationBridg
 export class TimerService {
   private readonly destroyRef = inject(DestroyRef);
   private readonly i18n = inject(I18nService);
-  private readonly notificationBridge = inject(REST_NOTIFICATION_BRIDGE);
+  private readonly nativeBridge = inject(REST_TIMER_NATIVE_BRIDGE);
 
   private intervalId: ReturnType<typeof setInterval> | null = null;
   private endsAt = 0;
-  private notificationGeneration = 0;
-  private permissionPromptAttempted = false;
-  private channelCreated = false;
+  private activeWorkoutId = '';
+  private readonly listenerHandles: PluginListenerHandle[] = [];
 
   readonly remainingSeconds = signal(0);
   readonly totalSeconds = signal(0);
   readonly isRunning = signal(false);
   readonly isPaused = signal(false);
   readonly exerciseName = signal('');
+  readonly pendingOpenWorkoutId = signal<string | null>(null);
+  readonly deferredOpenWorkoutId = signal<string | null>(null);
 
   readonly isActive = computed(() => this.totalSeconds() > 0);
   readonly isUrgent = computed(
@@ -80,23 +119,61 @@ export class TimerService {
   });
 
   constructor() {
+    let visibilityHandler: (() => void) | null = null;
+
+    if (this.nativeBridge.isNative()) {
+      this.attachNativeListeners();
+      void this.syncFromNative();
+      void this.loadPendingWorkoutId();
+
+      if (typeof document !== 'undefined') {
+        visibilityHandler = () => {
+          if (!document.hidden) {
+            void this.syncFromNative();
+            void this.loadPendingWorkoutId();
+          }
+        };
+        document.addEventListener('visibilitychange', visibilityHandler);
+      }
+    }
+
     this.destroyRef.onDestroy(() => {
       this.clearTimerInterval();
-      this.cancelNativeRestNotification();
+      if (visibilityHandler && typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', visibilityHandler);
+      }
+      for (const handle of this.listenerHandles) {
+        void handle.remove().catch(() => undefined);
+      }
+      this.listenerHandles.length = 0;
     });
   }
 
-  start(seconds: number, exerciseName = ''): void {
-    const clamped = Math.max(1, Math.round(seconds));
+  start(seconds: number, exerciseName = '', workoutId = ''): void {
+    const clamped = Math.max(1, Math.min(600, Math.round(seconds)));
     this.clearTimerInterval();
     this.totalSeconds.set(clamped);
     this.remainingSeconds.set(clamped);
     this.exerciseName.set(exerciseName);
+    this.activeWorkoutId = workoutId;
     this.isPaused.set(false);
     this.isRunning.set(true);
     this.endsAt = Date.now() + clamped * 1000;
     this.startTicker();
-    void this.scheduleNativeRestNotification(this.endsAt, exerciseName);
+
+    if (this.nativeBridge.isNative()) {
+      void this.nativeBridge.plugin
+        .start({
+          seconds: clamped,
+          exerciseName,
+          workoutId,
+          labels: this.buildNativeLabels(),
+        })
+        .then((state) => {
+          this.applyNativeState(state);
+        })
+        .catch(() => undefined);
+    }
   }
 
   addSeconds(delta: number): void {
@@ -104,7 +181,20 @@ export class TimerService {
       return;
     }
 
-    const nextRemaining = Math.max(0, Math.min(600, this.remainingSeconds() + delta));
+    if (this.nativeBridge.isNative()) {
+      void this.nativeBridge.plugin
+        .addSeconds({ delta })
+        .then((state) => {
+          this.applyNativeState(state);
+        })
+        .catch(() => undefined);
+      return;
+    }
+
+    const nextRemaining = Math.max(
+      0,
+      Math.min(600, this.remainingSeconds() + delta)
+    );
     if (nextRemaining === 0) {
       this.completeTimer();
       return;
@@ -117,7 +207,6 @@ export class TimerService {
 
     if (!this.isPaused()) {
       this.endsAt = Date.now() + nextRemaining * 1000;
-      void this.scheduleNativeRestNotification(this.endsAt, this.exerciseName());
     }
   }
 
@@ -126,23 +215,182 @@ export class TimerService {
       return;
     }
 
+    if (this.nativeBridge.isNative()) {
+      const action = this.isPaused()
+        ? this.nativeBridge.plugin.resume()
+        : this.nativeBridge.plugin.pause();
+      void action
+        .then((state) => {
+          this.applyNativeState(state);
+        })
+        .catch(() => undefined);
+      return;
+    }
+
     if (this.isPaused()) {
       this.isPaused.set(false);
       this.isRunning.set(true);
       this.endsAt = Date.now() + this.remainingSeconds() * 1000;
       this.startTicker();
-      void this.scheduleNativeRestNotification(this.endsAt, this.exerciseName());
     } else {
       this.syncRemainingFromClock();
       this.clearTimerInterval();
       this.isPaused.set(true);
       this.isRunning.set(false);
-      this.cancelNativeRestNotification();
     }
   }
 
   skip(): void {
     this.resetState();
+    if (this.nativeBridge.isNative()) {
+      void this.nativeBridge.plugin
+        .cancel({ emitEvent: false })
+        .catch(() => undefined);
+    }
+  }
+
+  async syncFromNative(): Promise<void> {
+    if (!this.nativeBridge.isNative()) {
+      return;
+    }
+    try {
+      const state = await this.nativeBridge.plugin.getState();
+      this.applyNativeState(state);
+    } catch {
+      // Ignore native bridge errors
+    }
+  }
+
+  async loadPendingWorkoutId(): Promise<void> {
+    if (!this.nativeBridge.isNative()) {
+      return;
+    }
+    try {
+      const res = await this.nativeBridge.plugin.getPendingWorkoutId();
+      const id = res?.workoutId?.trim();
+      if (id) {
+        this.pendingOpenWorkoutId.set(id);
+      }
+    } catch {
+      // Ignore native bridge errors
+    }
+  }
+
+  clearPendingOpenWorkoutId(): void {
+    this.pendingOpenWorkoutId.set(null);
+    if (this.nativeBridge.isNative()) {
+      void this.nativeBridge.plugin
+        .clearPendingWorkoutId()
+        .catch(() => undefined);
+    }
+  }
+
+  deferOpenWorkoutUntilOnline(workoutId: string): void {
+    const clean = workoutId.trim();
+    if (clean) {
+      this.deferredOpenWorkoutId.set(clean);
+    }
+  }
+
+  clearDeferredOpenWorkoutId(): void {
+    this.deferredOpenWorkoutId.set(null);
+  }
+
+  private attachNativeListeners(): void {
+    void this.nativeBridge.plugin
+      .addListener('restTimerStateChanged', (state) => {
+        this.applyNativeState(state);
+      })
+      .then((handle) => this.listenerHandles.push(handle))
+      .catch(() => undefined);
+
+    void this.nativeBridge.plugin
+      .addListener('restTimerOpenWorkout', (payload) => {
+        const id = payload?.workoutId?.trim();
+        if (id) {
+          this.pendingOpenWorkoutId.set(id);
+        }
+      })
+      .then((handle) => this.listenerHandles.push(handle))
+      .catch(() => undefined);
+  }
+
+  private applyNativeState(state: RestTimerNativeState | null | undefined): void {
+    if (!state) {
+      return;
+    }
+
+    const wasActive = this.isActive();
+
+    if (!state.active || state.totalSeconds <= 0) {
+      if (state.completed && wasActive) {
+        this.triggerAlert();
+      }
+      this.resetState();
+      return;
+    }
+
+    this.activeWorkoutId = state.workoutId ?? '';
+    this.exerciseName.set(state.exerciseName ?? '');
+    this.totalSeconds.set(Math.max(1, state.totalSeconds));
+
+    if (state.paused || !state.running) {
+      this.clearTimerInterval();
+      this.isPaused.set(true);
+      this.isRunning.set(false);
+      this.endsAt = 0;
+      this.remainingSeconds.set(Math.max(1, state.remainingSeconds));
+      return;
+    }
+
+    const targetEndsAt =
+      state.endsAt > 0
+        ? state.endsAt
+        : Date.now() + Math.max(1, state.remainingSeconds) * 1000;
+    const msLeft = targetEndsAt - Date.now();
+    if (msLeft <= 0) {
+      if (wasActive) {
+        this.triggerAlert();
+      }
+      this.resetState();
+      return;
+    }
+
+    this.endsAt = targetEndsAt;
+    this.remainingSeconds.set(Math.max(1, Math.ceil(msLeft / 1000)));
+    this.isPaused.set(false);
+    this.isRunning.set(true);
+    this.startTicker();
+  }
+
+  private buildNativeLabels(): RestTimerNativeLabels {
+    const isIt = this.i18n.lang() === 'it';
+    if (isIt) {
+      return {
+        pause: 'Pausa',
+        resume: 'Riprendi',
+        add15: '+15 s',
+        skip: 'Salta',
+        pausedPrefix: 'In pausa',
+        runningSubtitle: 'Recupero in corso',
+        fallbackTitle: 'Recupero',
+        finishedTitle: 'Recupero terminato',
+        finishedBody: 'Pronto per la prossima serie',
+        finishedBodyWithExercise: 'Pronto per la prossima serie di %s',
+      };
+    }
+    return {
+      pause: 'Pause',
+      resume: 'Resume',
+      add15: '+15 s',
+      skip: 'Skip',
+      pausedPrefix: 'Paused',
+      runningSubtitle: 'Rest timer running',
+      fallbackTitle: 'Rest Timer',
+      finishedTitle: 'Rest complete',
+      finishedBody: 'Ready for your next set',
+      finishedBodyWithExercise: 'Ready for your next set of %s',
+    };
   }
 
   private startTicker(): void {
@@ -155,6 +403,13 @@ export class TimerService {
   private syncRemainingFromClock(): void {
     const msLeft = this.endsAt - Date.now();
     if (msLeft <= 0) {
+      if (
+        this.nativeBridge.isNative() &&
+        typeof document !== 'undefined' &&
+        document.hidden
+      ) {
+        return;
+      }
       this.completeTimer();
       return;
     }
@@ -167,144 +422,22 @@ export class TimerService {
   private completeTimer(): void {
     this.triggerAlert();
     this.resetState();
+    if (this.nativeBridge.isNative()) {
+      void this.nativeBridge.plugin
+        .cancel({ emitEvent: false })
+        .catch(() => undefined);
+    }
   }
 
   private resetState(): void {
     this.clearTimerInterval();
-    this.cancelNativeRestNotification();
     this.remainingSeconds.set(0);
     this.totalSeconds.set(0);
     this.isRunning.set(false);
     this.isPaused.set(false);
     this.exerciseName.set('');
+    this.activeWorkoutId = '';
     this.endsAt = 0;
-  }
-
-  private async scheduleNativeRestNotification(
-    targetEndsAtMs: number,
-    exerciseName: string
-  ): Promise<void> {
-    const generation = ++this.notificationGeneration;
-    if (!this.notificationBridge.isNative()) {
-      return;
-    }
-
-    const plugin = this.notificationBridge.plugin;
-    try {
-      const hasPermission = await this.ensureNativeNotificationPermission(plugin);
-      if (
-        !hasPermission ||
-        generation !== this.notificationGeneration ||
-        !this.isRunning() ||
-        this.isPaused()
-      ) {
-        return;
-      }
-
-      await this.ensureRestNotificationChannel(plugin);
-      if (
-        generation !== this.notificationGeneration ||
-        !this.isRunning() ||
-        this.isPaused()
-      ) {
-        return;
-      }
-
-      let exactAllowed = false;
-      try {
-        const exactStatus = await plugin.checkExactNotificationSetting();
-        exactAllowed = exactStatus?.exact_alarm === 'granted';
-      } catch {
-        exactAllowed = false;
-      }
-
-      if (
-        generation !== this.notificationGeneration ||
-        !this.isRunning() ||
-        this.isPaused()
-      ) {
-        return;
-      }
-
-      const isIt = this.i18n.lang() === 'it';
-      const cleanName = exerciseName.trim();
-      const title = isIt ? 'Recupero terminato' : 'Rest complete';
-      const body = cleanName
-        ? isIt
-          ? `Pronto per la prossima serie di ${cleanName}`
-          : `Ready for your next set of ${cleanName}`
-        : isIt
-          ? 'Pronto per la prossima serie'
-          : 'Ready for your next set';
-
-      await plugin.schedule({
-        notifications: [
-          {
-            id: REST_TIMER_NOTIFICATION_ID,
-            title,
-            body,
-            channelId: REST_TIMER_CHANNEL_ID,
-            schedule: {
-              at: new Date(targetEndsAtMs),
-              allowWhileIdle: true,
-            },
-            isExactNotification: exactAllowed,
-            autoCancel: true,
-          },
-        ],
-      });
-    } catch {
-      // Native notification failures must not interrupt the workout rest timer
-    }
-  }
-
-  private async ensureNativeNotificationPermission(
-    plugin: RestNotificationBridge['plugin']
-  ): Promise<boolean> {
-    const current = await plugin.checkPermissions();
-    if (current.display === 'granted') {
-      return true;
-    }
-    if (this.permissionPromptAttempted) {
-      return false;
-    }
-    this.permissionPromptAttempted = true;
-    const requested = await plugin.requestPermissions();
-    return requested.display === 'granted';
-  }
-
-  private async ensureRestNotificationChannel(
-    plugin: RestNotificationBridge['plugin']
-  ): Promise<void> {
-    if (this.channelCreated) {
-      return;
-    }
-    try {
-      await plugin.createChannel({
-        id: REST_TIMER_CHANNEL_ID,
-        name: 'Timer Recupero',
-        description: 'Avviso al termine del recupero tra le serie',
-        importance: 4,
-        visibility: 1,
-        vibration: true,
-      });
-      this.channelCreated = true;
-    } catch {
-      // Channel creation may be a no-op or unsupported on some devices
-    }
-  }
-
-  private cancelNativeRestNotification(): void {
-    this.notificationGeneration += 1;
-    if (!this.notificationBridge.isNative()) {
-      return;
-    }
-
-    void this.notificationBridge.plugin
-      .cancel({
-        notifications: [{ id: REST_TIMER_NOTIFICATION_ID }],
-      })
-      .catch(() => undefined);
   }
 
   private clearTimerInterval(): void {

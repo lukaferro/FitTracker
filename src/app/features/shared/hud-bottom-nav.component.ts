@@ -44,7 +44,7 @@ import { I18nService } from './i18n.service';
             [style.font-variation-settings]="statsRla.isActive ? fillOn : fillOff"
             aria-hidden="true"
           >
-            monitoring
+            smart_toy
           </span>
           <span class="font-mono text-[12px] font-semibold tracking-wider uppercase">
             {{ i18n.t('nav.stats') }}
