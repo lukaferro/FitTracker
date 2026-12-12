@@ -10,10 +10,7 @@ import android.view.View;
 import android.view.animation.AccelerateInterpolator;
 import androidx.activity.EdgeToEdge;
 import androidx.activity.OnBackPressedCallback;
-import androidx.core.graphics.Insets;
 import androidx.core.splashscreen.SplashScreen;
-import androidx.core.view.ViewCompat;
-import androidx.core.view.WindowInsetsCompat;
 import com.getcapacitor.BridgeActivity;
 import java.util.ArrayList;
 import java.util.List;
@@ -27,14 +24,6 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(RestTimerNativePlugin.class);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
-        View contentView = findViewById(android.R.id.content);
-        if (contentView != null) {
-            ViewCompat.setOnApplyWindowInsetsListener(contentView, (v, windowInsets) -> {
-                Insets imeInsets = windowInsets.getInsets(WindowInsetsCompat.Type.ime());
-                v.setPadding(0, 0, 0, imeInsets.bottom);
-                return windowInsets;
-            });
-        }
         handleRestTimerIntent(getIntent(), false);
 
         splashScreen.setOnExitAnimationListener(splashScreenView -> {

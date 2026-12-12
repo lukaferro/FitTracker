@@ -18,8 +18,8 @@ android {
     defaultConfig {
         applicationId "com.lucaferro.fittracker"
         minSdkVersion rootProject.ext.minSdkVersion
-        versionCode (releaseVersionCodeRaw != null && !releaseVersionCodeRaw.trim().isEmpty() ? releaseVersionCodeRaw.trim().toInteger() : 10401)
-        versionName (releaseVersionNameRaw != null && !releaseVersionNameRaw.trim().isEmpty() ? releaseVersionNameRaw.trim() : "1.4.1")
+        versionCode (releaseVersionCodeRaw != null && !releaseVersionCodeRaw.trim().isEmpty() ? releaseVersionCodeRaw.trim().toInteger() : 10402)
+        versionName (releaseVersionNameRaw != null && !releaseVersionNameRaw.trim().isEmpty() ? releaseVersionNameRaw.trim() : "1.4.2")
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
