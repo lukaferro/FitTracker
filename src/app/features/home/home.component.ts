@@ -308,18 +308,26 @@ const GHOST_SESSION_THRESHOLD_MS = 4 * 60 * 60 * 1000;
                 aria-hidden="true"
               ></div>
 
-              <header class="flex items-start justify-between gap-3">
-                <div class="flex min-w-0 flex-col gap-1">
+              <header class="flex flex-col gap-3">
+                <div class="flex items-center justify-between gap-2">
                   <span
-                    class="font-label text-[12px] tracking-wider uppercase"
+                    class="min-w-0 truncate font-label text-[11px] tracking-wider whitespace-nowrap uppercase sm:text-[12px]"
                     [style.color]="heroCat.colorHex"
                   >
                     {{ i18n.t('home.insertCoin') }} · {{ heroCat.shortLabel }}
                   </span>
+                  <span
+                    class="shrink-0 rounded-sm border border-accent-magenta/60 bg-magenta-container px-2 py-0.5 font-mono text-[11px] font-semibold whitespace-nowrap text-on-magenta-container uppercase tabular-nums sm:text-[12px]"
+                  >
+                    +{{ estimateXp(hero) }} XP
+                  </span>
+                </div>
+
+                <div class="min-w-0">
                   <h2 class="font-headline text-[18px] leading-6 font-bold text-on-surface">
                     {{ hero.name }}
                   </h2>
-                  <p class="font-body text-[12px] text-on-surface-variant">
+                  <p class="mt-0.5 font-body text-[12px] text-on-surface-variant">
                     {{ hero.exercises.length }} {{ i18n.t('home.exercises') }}
                     @if (getUniqueMuscleGroups(hero).length > 0) {
                       · {{ getUniqueMuscleGroups(hero).slice(0, 3).join(', ') }}
@@ -327,44 +335,39 @@ const GHOST_SESSION_THRESHOLD_MS = 4 * 60 * 60 * 1000;
                   </p>
                 </div>
 
-                <div class="flex shrink-0 flex-col items-end gap-1.5">
-                  <span
-                    class="rounded-sm border border-accent-magenta/60 bg-magenta-container px-2 py-1 font-mono text-[12px] font-semibold text-on-magenta-container uppercase tabular-nums"
+                <div
+                  class="grid gap-2"
+                  [class]="workoutService.workouts().length > 1 ? 'grid-cols-2' : 'grid-cols-1'"
+                >
+                  <button
+                    type="button"
+                    (click)="openPreview(hero)"
+                    class="spring-interact inline-flex min-h-10 items-center justify-center gap-1.5 rounded-sm border border-outline-variant bg-surface-container-low px-2.5 py-1.5 font-mono text-[10px] font-semibold tracking-wider whitespace-nowrap text-on-surface uppercase hover:border-primary hover:text-primary"
                   >
-                    +{{ estimateXp(hero) }} XP
-                  </span>
+                    <span class="material-symbols-outlined text-[15px]" aria-hidden="true">
+                      visibility
+                    </span>
+                    <span>{{ i18n.t('home.previewBtn') }}</span>
+                  </button>
 
-                  <div class="flex items-center gap-1.5">
+                  @if (workoutService.workouts().length > 1) {
                     <button
                       type="button"
-                      (click)="openPreview(hero)"
-                      class="spring-interact inline-flex min-h-8 items-center gap-1 rounded-sm border border-outline-variant bg-surface-container-low px-2 py-1 font-mono text-[10px] font-semibold tracking-wider text-on-surface uppercase hover:border-primary hover:text-primary"
+                      (click)="showSplitSwitcher.set(!showSplitSwitcher())"
+                      class="spring-interact inline-flex min-h-10 items-center justify-center gap-1.5 rounded-sm border border-outline-variant bg-surface-container-low px-2.5 py-1.5 font-mono text-[10px] font-semibold tracking-wider whitespace-nowrap text-primary uppercase hover:border-primary"
                     >
-                      <span class="material-symbols-outlined text-[14px]" aria-hidden="true">
-                        visibility
+                      <span class="material-symbols-outlined text-[15px]" aria-hidden="true">
+                        swap_horiz
                       </span>
-                      <span>{{ i18n.t('home.previewBtn') }}</span>
+                      <span>
+                        {{
+                          showSplitSwitcher()
+                            ? i18n.t('home.closeSwitcher')
+                            : i18n.t('home.switchSplit')
+                        }}
+                      </span>
                     </button>
-
-                    @if (workoutService.workouts().length > 1) {
-                      <button
-                        type="button"
-                        (click)="showSplitSwitcher.set(!showSplitSwitcher())"
-                        class="spring-interact inline-flex min-h-8 items-center gap-1 rounded-sm border border-outline-variant bg-surface-container-low px-2 py-1 font-mono text-[10px] font-semibold tracking-wider text-primary uppercase hover:border-primary"
-                      >
-                        <span class="material-symbols-outlined text-[14px]" aria-hidden="true">
-                          swap_horiz
-                        </span>
-                        <span>
-                          {{
-                            showSplitSwitcher()
-                              ? i18n.t('home.closeSwitcher')
-                              : i18n.t('home.switchSplit')
-                          }}
-                        </span>
-                      </button>
-                    }
-                  </div>
+                  }
                 </div>
               </header>
 
@@ -866,8 +869,8 @@ export class HomeComponent implements OnInit {
 
   protected reload(): void {
     void this.userPreferences.loadPreferences(true);
-    void this.workoutService.loadWorkoutsAndHistory();
-    void this.historyService.loadHistory();
+    void this.workoutService.loadWorkoutsAndHistory(true);
+    void this.historyService.loadHistory(true);
   }
 
   protected selectSplit(workoutId: string): void {
@@ -904,7 +907,7 @@ export class HomeComponent implements OnInit {
     this.ghostActionBusy.set(true);
     try {
       await this.workoutService.resolveGhostSessions('complete');
-      await this.historyService.loadHistory();
+      await this.historyService.loadHistory(true);
     } finally {
       this.ghostActionBusy.set(false);
     }
@@ -944,11 +947,11 @@ export class HomeComponent implements OnInit {
         : `Scheda "${created.name}" salvata su Supabase!`
     );
     void this.userPreferences.completeOnboarding();
-    void this.workoutService.loadWorkoutsAndHistory();
+    void this.workoutService.loadWorkoutsAndHistory(true);
   }
 
   protected onOnboardingCompleted(): void {
-    void this.workoutService.loadWorkoutsAndHistory();
+    void this.workoutService.loadWorkoutsAndHistory(true);
   }
 
   protected getCategoryMeta(split: SplitType): WorkoutCategory {

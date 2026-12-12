@@ -655,7 +655,7 @@ export class StatsComponent implements OnInit {
         ? `Cartridge "${created.name}" saved to Supabase!`
         : `Scheda "${created.name}" salvata su Supabase!`
     );
-    void this.workoutService.loadWorkoutsAndHistory();
+    void this.workoutService.loadWorkoutsAndHistory(true);
   }
 
   protected toggleArchivedPreview(workoutId: string): void {

@@ -1,4 +1,4 @@
-import { computed, DestroyRef, inject, Injectable, signal } from '@angular/core';
+import { computed, DestroyRef, effect, inject, Injectable, signal } from '@angular/core';
 import {
   evaluateDoubleProgression,
   Exercise,
@@ -10,6 +10,7 @@ import {
   WorkoutSession,
   WorkoutWithExercises,
 } from '../models';
+import { AuthService } from './auth.service';
 import { SupabaseService } from './supabase.service';
 
 const ACTIVE_SESSION_STORAGE_KEY = 'fittracker_active_session_id';
@@ -30,8 +31,12 @@ export interface SaveSetResult {
 })
 export class WorkoutService {
   private readonly supabase = inject(SupabaseService).client;
+  private readonly authService = inject(AuthService);
   private readonly destroyRef = inject(DestroyRef);
   private isFlushing = false;
+  private hasLoadedOnce = false;
+  private lastLoadedAt = 0;
+  private inFlightLoad: Promise<void> | null = null;
 
   readonly workouts = signal<WorkoutWithExercises[]>([]);
   readonly archivedWorkouts = signal<WorkoutWithExercises[]>([]);
@@ -103,73 +108,101 @@ export class WorkoutService {
         void this.flushOfflineQueue();
       }
     }
+
+    effect(() => {
+      const session = this.authService.session();
+      const offlineSession = this.authService.isOfflineSession();
+      const online = this.isOnline();
+      const pending = this.pendingSyncCount();
+      if (session !== null && !offlineSession && online && pending > 0) {
+        void this.flushOfflineQueue();
+      }
+    });
   }
 
-  async loadWorkoutsAndHistory(): Promise<void> {
-    this.isLoading.set(true);
-    this.errorMessage.set(null);
-
-    try {
-      const [workoutsRes, exercisesRes, sessionsRes] = await Promise.all([
-        this.supabase
-          .from('workouts')
-          .select('*')
-          .order('order_index', { ascending: true }),
-        this.supabase
-          .from('exercises')
-          .select('*')
-          .order('order_index', { ascending: true }),
-        this.supabase
-          .from('workout_sessions')
-          .select('*')
-          .order('started_at', { ascending: false })
-          .limit(30),
-      ]);
-
-      if (workoutsRes.error) {
-        throw workoutsRes.error;
-      }
-      if (exercisesRes.error) {
-        throw exercisesRes.error;
-      }
-      if (sessionsRes.error) {
-        throw sessionsRes.error;
-      }
-
-      const rawWorkouts = (workoutsRes.data ?? []) as Workout[];
-      const rawExercises = (exercisesRes.data ?? []) as Exercise[];
-      const rawSessions = (sessionsRes.data ?? []) as WorkoutSession[];
-
-      const exercisesByWorkout = new Map<string, Exercise[]>();
-      for (const ex of rawExercises) {
-        const list = exercisesByWorkout.get(ex.workout_id) ?? [];
-        list.push(ex);
-        exercisesByWorkout.set(ex.workout_id, list);
-      }
-
-      const combined: WorkoutWithExercises[] = rawWorkouts.map((w) => ({
-        ...w,
-        exercises: exercisesByWorkout.get(w.id) ?? [],
-      }));
-
-      const activeList = combined
-        .filter((w) => w.is_active)
-        .sort((a, b) => a.order_index - b.order_index);
-      const archivedList = combined
-        .filter((w) => !w.is_active)
-        .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
-
-      this.workouts.set(activeList);
-      this.archivedWorkouts.set(archivedList);
-      this.recentSessions.set(rawSessions);
-      await this.restoreActiveSession(rawSessions);
-    } catch (err) {
-      const message =
-        err instanceof Error ? err.message : 'Errore nel caricamento delle schede.';
-      this.errorMessage.set(message);
-    } finally {
-      this.isLoading.set(false);
+  async loadWorkoutsAndHistory(force = false): Promise<void> {
+    if (!force && this.hasLoadedOnce && Date.now() - this.lastLoadedAt < 15000) {
+      return;
     }
+
+    if (this.inFlightLoad && !force) {
+      return this.inFlightLoad;
+    }
+
+    const run = async (): Promise<void> => {
+      if (!this.hasLoadedOnce) {
+        this.isLoading.set(true);
+      }
+      this.errorMessage.set(null);
+
+      try {
+        const [workoutsRes, exercisesRes, sessionsRes] = await Promise.all([
+          this.supabase
+            .from('workouts')
+            .select('*')
+            .order('order_index', { ascending: true }),
+          this.supabase
+            .from('exercises')
+            .select('*')
+            .order('order_index', { ascending: true }),
+          this.supabase
+            .from('workout_sessions')
+            .select('*')
+            .order('started_at', { ascending: false })
+            .limit(30),
+        ]);
+
+        if (workoutsRes.error) {
+          throw workoutsRes.error;
+        }
+        if (exercisesRes.error) {
+          throw exercisesRes.error;
+        }
+        if (sessionsRes.error) {
+          throw sessionsRes.error;
+        }
+
+        const rawWorkouts = (workoutsRes.data ?? []) as Workout[];
+        const rawExercises = (exercisesRes.data ?? []) as Exercise[];
+        const rawSessions = (sessionsRes.data ?? []) as WorkoutSession[];
+
+        const exercisesByWorkout = new Map<string, Exercise[]>();
+        for (const ex of rawExercises) {
+          const list = exercisesByWorkout.get(ex.workout_id) ?? [];
+          list.push(ex);
+          exercisesByWorkout.set(ex.workout_id, list);
+        }
+
+        const combined: WorkoutWithExercises[] = rawWorkouts.map((w) => ({
+          ...w,
+          exercises: exercisesByWorkout.get(w.id) ?? [],
+        }));
+
+        const activeList = combined
+          .filter((w) => w.is_active)
+          .sort((a, b) => a.order_index - b.order_index);
+        const archivedList = combined
+          .filter((w) => !w.is_active)
+          .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+
+        this.workouts.set(activeList);
+        this.archivedWorkouts.set(archivedList);
+        this.recentSessions.set(rawSessions);
+        this.hasLoadedOnce = true;
+        this.lastLoadedAt = Date.now();
+        await this.restoreActiveSession(rawSessions);
+      } catch (err) {
+        const message =
+          err instanceof Error ? err.message : 'Errore nel caricamento delle schede.';
+        this.errorMessage.set(message);
+      } finally {
+        this.isLoading.set(false);
+        this.inFlightLoad = null;
+      }
+    };
+
+    this.inFlightLoad = run();
+    return this.inFlightLoad;
   }
 
   async getWorkoutById(workoutId: string): Promise<WorkoutWithExercises | null> {
@@ -425,6 +458,20 @@ export class WorkoutService {
     const cleanNotes = notes?.trim() ? notes.trim() : null;
 
     if (!this.isOnline()) {
+      this.enqueueItem({
+        kind: 'complete_session',
+        sessionId,
+        completedAt,
+        durationMinutes,
+        notes: cleanNotes,
+        enqueuedAt: completedAt,
+      });
+      this.clearLocalActiveSession(sessionId, completedAt, durationMinutes, cleanNotes);
+      return null;
+    }
+
+    const hasSession = await this.authService.hasValidSession();
+    if (!hasSession) {
       this.enqueueItem({
         kind: 'complete_session',
         sessionId,
@@ -696,7 +743,7 @@ export class WorkoutService {
         .from('workouts')
         .update({ is_active: true })
         .eq('id', workoutId);
-      await this.loadWorkoutsAndHistory();
+      await this.loadWorkoutsAndHistory(true);
     } catch {
       // Optimistic state kept
     }
@@ -727,6 +774,11 @@ export class WorkoutService {
 
     const queue = this.readQueue();
     if (queue.length === 0) {
+      return;
+    }
+
+    const hasSession = await this.authService.hasValidSession();
+    if (!hasSession) {
       return;
     }
 

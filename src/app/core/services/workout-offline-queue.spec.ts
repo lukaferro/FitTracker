@@ -1,5 +1,7 @@
+import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AuthService } from './auth.service';
 import { SupabaseService } from './supabase.service';
 import { WorkoutService } from './workout.service';
 
@@ -9,12 +11,14 @@ describe('WorkoutService offline sync queue', () => {
   const insertMock = vi.fn().mockResolvedValue({ error: null });
   const updateEqMock = vi.fn().mockResolvedValue({ error: null });
   const updateMock = vi.fn().mockReturnValue({ eq: updateEqMock });
+  const hasValidSessionMock = vi.fn();
 
   beforeEach(() => {
     localStorage.removeItem(OFFLINE_QUEUE_KEY);
     insertMock.mockClear();
     updateEqMock.mockClear();
     updateMock.mockClear();
+    hasValidSessionMock.mockReset().mockResolvedValue(true);
 
     TestBed.configureTestingModule({
       providers: [
@@ -27,6 +31,14 @@ describe('WorkoutService offline sync queue', () => {
                 update: updateMock,
               })),
             },
+          },
+        },
+        {
+          provide: AuthService,
+          useValue: {
+            session: signal(null),
+            isOfflineSession: signal(false),
+            hasValidSession: hasValidSessionMock,
           },
         },
       ],
@@ -93,6 +105,48 @@ describe('WorkoutService offline sync queue', () => {
     expect(insertMock).toHaveBeenCalledTimes(1);
     expect(updateMock).toHaveBeenCalledTimes(1);
     expect(updateEqMock).toHaveBeenCalledWith('id', 'sess-99');
+    expect(service.pendingSyncCount()).toBe(0);
+    expect(localStorage.getItem(OFFLINE_QUEUE_KEY)).toBeNull();
+  });
+
+  it('does not sync or clear the offline queue when there is no valid session, and syncs once session is valid', async () => {
+    const service = TestBed.inject(WorkoutService);
+    service.isOnline.set(false);
+
+    await service.saveSet({
+      session_id: 'sess-sec-1',
+      exercise_id: 'ex-2',
+      set_number: 1,
+      weight_kg: 90,
+      reps: 6,
+    });
+    await service.saveSet({
+      session_id: 'sess-sec-1',
+      exercise_id: 'ex-2',
+      set_number: 2,
+      weight_kg: 90,
+      reps: 6,
+    });
+    expect(service.pendingSyncCount()).toBe(2);
+
+    const queueSnapshotBefore = localStorage.getItem(OFFLINE_QUEUE_KEY);
+    expect(queueSnapshotBefore).not.toBeNull();
+
+    // Online again, but no valid auth session yet
+    hasValidSessionMock.mockResolvedValue(false);
+    service.isOnline.set(true);
+    await service.flushOfflineQueue();
+
+    expect(insertMock).not.toHaveBeenCalled();
+    expect(updateMock).not.toHaveBeenCalled();
+    expect(service.pendingSyncCount()).toBe(2);
+    expect(localStorage.getItem(OFFLINE_QUEUE_KEY)).toBe(queueSnapshotBefore);
+
+    // Once session becomes valid, flushing syncs all queued sets with zero loss
+    hasValidSessionMock.mockResolvedValue(true);
+    await service.flushOfflineQueue();
+
+    expect(insertMock).toHaveBeenCalledTimes(2);
     expect(service.pendingSyncCount()).toBe(0);
     expect(localStorage.getItem(OFFLINE_QUEUE_KEY)).toBeNull();
   });

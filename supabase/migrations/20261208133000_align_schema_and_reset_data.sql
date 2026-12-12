@@ -1,5 +1,4 @@
--- Align schema, indexes, and RLS policies across FitTracker tables
--- and reset all test data for clean first-run onboarding.
+-- Align schema, indexes, and RLS policies across FitTracker tables.
 
 create table if not exists public.workouts (
   id uuid primary key default gen_random_uuid(),
@@ -181,13 +180,3 @@ drop policy if exists "workout_categories_update" on public.workout_categories;
 create policy "workout_categories_update" on public.workout_categories for update to anon, authenticated using (true) with check (true);
 drop policy if exists "workout_categories_delete" on public.workout_categories;
 create policy "workout_categories_delete" on public.workout_categories for delete to anon, authenticated using (is_custom = true);
-
--- Cleanly reset all test data so the app starts empty for onboarding
-truncate table
-  public.set_logs,
-  public.workout_sessions,
-  public.exercises,
-  public.workouts,
-  public.workout_categories,
-  public.user_preferences
-restart identity cascade;

@@ -7,7 +7,11 @@ import {
   output,
   signal,
 } from '@angular/core';
-import { SplitType, Workout } from '../../core/models';
+import {
+  CATEGORY_COLOR_PALETTE,
+  SplitType,
+  Workout,
+} from '../../core/models';
 import { UserPreferencesService } from '../../core/services/user-preferences.service';
 import { I18nService } from '../shared/i18n.service';
 import {
@@ -161,69 +165,92 @@ interface SelectableWorkoutDraft extends ImportedWorkoutDraft {
             </div>
           }
 
-          <!-- Multi-Workout Detected Preview Selector -->
-          @if (drafts().length > 1) {
-            <div class="mt-4 rounded-sm border border-secondary/40 bg-surface-container-low/90 p-3">
-              <div class="mb-2 flex items-center justify-between">
-                <span class="font-mono text-[11px] font-semibold tracking-wider text-secondary uppercase">
-                  SCHEDE RILEVATE ({{ selectedCount() }}/{{ drafts().length }})
-                </span>
-                <span class="font-mono text-[10px] text-on-surface-variant uppercase">
-                  TOCCA PER MODIFICARE
-                </span>
-              </div>
+          <!-- Manual & Parsed Multi-Workout Cartridge Deck -->
+          <div class="mt-4 rounded-sm border border-secondary/40 bg-surface-container-low/90 p-3">
+            <div class="mb-2 flex items-center justify-between gap-2">
+              <span class="font-mono text-[11px] font-semibold tracking-wider text-secondary uppercase">
+                CARTUCCE ({{ selectedCount() }}/{{ drafts().length }})
+              </span>
+              <button
+                type="button"
+                (click)="addNewDraft()"
+                class="spring-interact rounded-sm border border-primary/50 bg-primary-container/60 px-2.5 py-1 font-mono text-[10px] font-bold tracking-wider text-primary uppercase"
+              >
+                + NUOVA SCHEDA
+              </button>
+            </div>
 
-              <div class="flex flex-col gap-1.5">
-                @for (item of drafts(); track item.localId; let idx = $index) {
-                  @let isEditing = idx === activeDraftIndex();
-                  <div
-                    class="flex items-center gap-2 rounded-sm border px-2.5 py-2 transition-colors"
+            <div class="flex flex-col gap-1.5">
+              @for (item of drafts(); track item.localId; let idx = $index) {
+                @let isEditing = idx === activeDraftIndex();
+                @let itemCat = userPreferences.getCategoryMeta(item.split_type);
+                <div
+                  class="flex items-center gap-2 rounded-sm border px-2 py-1.5 transition-colors"
+                  [class]="
+                    isEditing
+                      ? 'border-primary bg-primary-container/50'
+                      : 'border-outline-variant/80 bg-surface-container'
+                  "
+                >
+                  <button
+                    type="button"
+                    (click)="toggleDraftSelected(item.localId)"
+                    [attr.aria-label]="'Seleziona ' + item.name"
+                    class="spring-interact flex min-h-9 min-w-9 items-center justify-center rounded-sm border"
                     [class]="
-                      isEditing
-                        ? 'border-primary bg-primary-container/50'
-                        : 'border-outline-variant/80 bg-surface-container'
+                      item.selected
+                        ? 'border-primary bg-primary text-on-primary'
+                        : 'border-outline-variant bg-surface-container-low text-on-surface-variant'
                     "
                   >
-                    <button
-                      type="button"
-                      (click)="toggleDraftSelected(item.localId)"
-                      [attr.aria-label]="'Seleziona ' + item.name"
-                      class="spring-interact flex min-h-9 min-w-9 items-center justify-center rounded-sm border"
-                      [class]="
-                        item.selected
-                          ? 'border-primary bg-primary text-on-primary'
-                          : 'border-outline-variant bg-surface-container-low text-on-surface-variant'
-                      "
-                    >
-                      <span class="material-symbols-outlined text-[18px]" aria-hidden="true">
-                        {{ item.selected ? 'check' : 'add' }}
-                      </span>
-                    </button>
+                    <span class="material-symbols-outlined text-[18px]" aria-hidden="true">
+                      {{ item.selected ? 'check' : 'add' }}
+                    </span>
+                  </button>
 
+                  <button
+                    type="button"
+                    (click)="selectActiveDraft(idx)"
+                    class="flex min-w-0 flex-1 items-center justify-between gap-2 text-left"
+                  >
+                    <div class="min-w-0">
+                      <div class="truncate font-headline text-[13px] font-bold text-on-surface">
+                        {{ item.name || ('Scheda ' + (idx + 1)) }}
+                      </div>
+                      <div class="mt-0.5 flex items-center gap-1.5 font-mono text-[10px] uppercase tabular-nums">
+                        <span
+                          class="rounded-sm px-1.5 py-0.5 font-bold"
+                          [style.background-color]="userPreferences.hexToRgba(itemCat.colorHex, 0.2)"
+                          [style.color]="itemCat.colorHex"
+                        >
+                          {{ itemCat.shortLabel }}
+                        </span>
+                        <span class="text-on-surface-variant">
+                          {{ item.exercises.length }} {{ i18n.lang() === 'it' ? 'ES' : 'EX' }}
+                        </span>
+                      </div>
+                    </div>
+                    @if (isEditing) {
+                      <span class="shrink-0 rounded-sm bg-primary/20 px-1.5 py-0.5 font-mono text-[10px] font-bold text-primary uppercase">
+                        {{ i18n.lang() === 'it' ? 'MODIFICA' : 'EDIT' }}
+                      </span>
+                    }
+                  </button>
+
+                  @if (drafts().length > 1) {
                     <button
                       type="button"
-                      (click)="selectActiveDraft(idx)"
-                      class="flex flex-1 items-center justify-between gap-2 text-left"
+                      (click)="removeDraft(item.localId)"
+                      aria-label="Rimuovi scheda"
+                      class="spring-interact flex min-h-9 min-w-9 items-center justify-center rounded-sm border border-error/40 bg-on-error/40 font-mono text-[11px] font-bold text-error"
                     >
-                      <div class="min-w-0">
-                        <div class="truncate font-headline text-[13px] font-bold text-on-surface">
-                          {{ item.name || ('Scheda ' + (idx + 1)) }}
-                        </div>
-                        <div class="font-mono text-[10px] text-on-surface-variant uppercase tabular-nums">
-                          {{ item.split_type }} · {{ item.exercises.length }} EX
-                        </div>
-                      </div>
-                      @if (isEditing) {
-                        <span class="rounded-sm bg-primary/20 px-1.5 py-0.5 font-mono text-[10px] font-bold text-primary uppercase">
-                          EDIT
-                        </span>
-                      }
+                      ✕
                     </button>
-                  </div>
-                }
-              </div>
+                  }
+                </div>
+              }
             </div>
-          }
+          </div>
 
           <!-- Active Workout Metadata Form -->
           <div class="mt-4 space-y-3">
@@ -243,11 +270,20 @@ interface SelectableWorkoutDraft extends ImportedWorkoutDraft {
               />
             </div>
 
-            <!-- Split Selector Pills (Built-in + Custom Categories) -->
+            <!-- Split Selector Pills (Built-in + Custom Categories + Inline Creator) -->
             <div>
-              <span class="block font-mono text-[11px] font-semibold tracking-wider text-on-surface-variant uppercase">
-                {{ i18n.t('import.split') }}
-              </span>
+              <div class="flex items-center justify-between gap-2">
+                <span class="block font-mono text-[11px] font-semibold tracking-wider text-on-surface-variant uppercase">
+                  {{ i18n.t('import.split') }}
+                </span>
+                <button
+                  type="button"
+                  (click)="showNewCategoryForm.set(!showNewCategoryForm())"
+                  class="font-mono text-[10px] font-bold tracking-wider text-accent-magenta uppercase underline-offset-4 hover:underline"
+                >
+                  {{ showNewCategoryForm() ? 'CHIUDI' : '+ CATEGORIA' }}
+                </button>
+              </div>
               <div class="mt-1.5 flex flex-wrap gap-2">
                 @for (cat of userPreferences.categories(); track cat.id) {
                   @let selected = draft().split_type === cat.id;
@@ -267,6 +303,41 @@ interface SelectableWorkoutDraft extends ImportedWorkoutDraft {
                   </button>
                 }
               </div>
+
+              @if (showNewCategoryForm()) {
+                <div class="mt-2 flex flex-col gap-2 rounded-sm border border-accent-magenta/40 bg-surface-container-low p-2.5">
+                  <input
+                    type="text"
+                    [value]="newCategoryLabel()"
+                    (input)="onNewCategoryInput($event)"
+                    placeholder="Es. Braccia, Spalle, Cardio..."
+                    class="min-h-10 w-full rounded-sm border border-outline-variant bg-surface-container px-2.5 font-body text-[12px] font-bold text-on-surface outline-none focus:border-primary"
+                  />
+                  <div class="flex items-center justify-between gap-2">
+                    <div class="flex flex-wrap gap-1.5">
+                      @for (hex of colorPalette; track hex) {
+                        <button
+                          type="button"
+                          (click)="newCategoryColor.set(hex)"
+                          [attr.aria-label]="'Colore ' + hex"
+                          class="h-6 w-6 rounded-full border-2 transition-transform"
+                          [style.background-color]="hex"
+                          [style.border-color]="newCategoryColor() === hex ? '#FFFFFF' : 'transparent'"
+                          [class.scale-110]="newCategoryColor() === hex"
+                        ></button>
+                      }
+                    </div>
+                    <button
+                      type="button"
+                      [disabled]="!newCategoryLabel().trim()"
+                      (click)="createInlineCategory()"
+                      class="spring-interact min-h-9 rounded-sm bg-accent-magenta px-3 font-mono text-[11px] font-bold text-on-accent-magenta uppercase disabled:opacity-50"
+                    >
+                      AGGIUNGI
+                    </button>
+                  </div>
+                </div>
+              }
             </div>
 
             <div>
@@ -454,6 +525,11 @@ export class SmartImportModalComponent {
   protected readonly isSaving = signal(false);
   protected readonly replaceCurrentPlan = signal(true);
 
+  protected readonly colorPalette = CATEGORY_COLOR_PALETTE;
+  protected readonly showNewCategoryForm = signal(false);
+  protected readonly newCategoryLabel = signal('');
+  protected readonly newCategoryColor = signal<string>(CATEGORY_COLOR_PALETTE[0]);
+
   protected readonly drafts = signal<SelectableWorkoutDraft[]>([
     {
       localId: 'init_draft_0',
@@ -512,7 +588,7 @@ export class SmartImportModalComponent {
     try {
       const result = await this.importService.parseUploadedFile(file);
       this.previewImageUrl.set(result.previewImageUrl);
-      this.applyParsedDrafts(result.drafts);
+      await this.applyParsedDrafts(result.drafts);
       this.infoMessage.set(result.infoMessage);
     } catch (err) {
       this.errorMessage.set(
@@ -539,7 +615,7 @@ export class SmartImportModalComponent {
 
     try {
       const parsed = await this.importService.parseMultiWorkoutWithAi(raw);
-      this.applyParsedDrafts(parsed.drafts);
+      await this.applyParsedDrafts(parsed.drafts);
       this.infoMessage.set(parsed.infoMessage);
       this.showPasteArea.set(false);
     } catch (err) {
@@ -553,6 +629,52 @@ export class SmartImportModalComponent {
 
   protected selectActiveDraft(index: number): void {
     this.activeDraftIndex.set(index);
+  }
+
+  protected addNewDraft(): void {
+    const nextIdx = this.drafts().length + 1;
+    const defaultSplits: SplitType[] = ['UPPER', 'LOWER', 'FULL_BODY'];
+    const suggestedSplit = defaultSplits[(nextIdx - 1) % defaultSplits.length];
+    const newDraft: SelectableWorkoutDraft = {
+      localId: `manual_${Date.now()}_${nextIdx}`,
+      selected: true,
+      name: `Scheda ${nextIdx}`,
+      description: '',
+      split_type: suggestedSplit,
+      exercises: [this.importService.createEmptyExercise(1)],
+    };
+    this.drafts.update((list) => [...list, newDraft]);
+    this.activeDraftIndex.set(this.drafts().length - 1);
+  }
+
+  protected removeDraft(localId: string): void {
+    if (this.drafts().length <= 1) {
+      return;
+    }
+    this.drafts.update((list) => list.filter((d) => d.localId !== localId));
+    this.activeDraftIndex.update((idx) =>
+      Math.min(idx, Math.max(0, this.drafts().length - 1))
+    );
+  }
+
+  protected onNewCategoryInput(event: Event): void {
+    this.newCategoryLabel.set((event.target as HTMLInputElement).value);
+  }
+
+  protected async createInlineCategory(): Promise<void> {
+    const label = this.newCategoryLabel().trim();
+    if (!label) {
+      return;
+    }
+    const created = await this.userPreferences.upsertCategory(
+      label,
+      this.newCategoryColor()
+    );
+    if (created) {
+      this.setSplitType(created.id);
+    }
+    this.newCategoryLabel.set('');
+    this.showNewCategoryForm.set(false);
   }
 
   protected toggleDraftSelected(localId: string): void {
@@ -664,16 +786,32 @@ export class SmartImportModalComponent {
     }
   }
 
-  private applyParsedDrafts(rawDrafts: ImportedWorkoutDraft[]): void {
-    const selectable: SelectableWorkoutDraft[] = rawDrafts.map((d, idx) => ({
-      ...d,
-      localId: d.localId ?? `sel_${Date.now()}_${idx}`,
-      selected: true,
-      exercises:
-        d.exercises.length > 0
-          ? d.exercises
-          : [this.importService.createEmptyExercise(1)],
-    }));
+  private async applyParsedDrafts(
+    rawDrafts: ImportedWorkoutDraft[]
+  ): Promise<void> {
+    await this.userPreferences.loadPreferences();
+
+    const selectable: SelectableWorkoutDraft[] = [];
+    for (let idx = 0; idx < rawDrafts.length; idx += 1) {
+      const d = rawDrafts[idx];
+      let resolvedSplit: SplitType = d.split_type;
+      const customLabel = d.suggestedCategoryLabel?.trim();
+      if (customLabel) {
+        const ensured = await this.userPreferences.ensureCategory(customLabel);
+        resolvedSplit = ensured.id;
+      }
+
+      selectable.push({
+        ...d,
+        split_type: resolvedSplit,
+        localId: d.localId ?? `sel_${Date.now()}_${idx}`,
+        selected: true,
+        exercises:
+          d.exercises.length > 0
+            ? d.exercises
+            : [this.importService.createEmptyExercise(1)],
+      });
+    }
 
     this.drafts.set(
       selectable.length > 0

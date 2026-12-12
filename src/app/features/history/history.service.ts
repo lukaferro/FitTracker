@@ -47,6 +47,10 @@ export interface ExerciseTrendSeries {
 export class HistoryService {
   private readonly supabase = inject(SupabaseService).client;
 
+  private hasLoadedOnce = false;
+  private lastLoadedAt = 0;
+  private inFlightLoad: Promise<void> | null = null;
+
   readonly sessions = signal<CompletedSessionDetail[]>([]);
   readonly exerciseTrends = signal<ExerciseTrendSeries[]>([]);
   readonly isLoading = signal(false);
@@ -74,11 +78,22 @@ export class HistoryService {
     return Math.round(total / list.length);
   });
 
-  async loadHistory(): Promise<void> {
-    this.isLoading.set(true);
-    this.errorMessage.set(null);
+  async loadHistory(force = false): Promise<void> {
+    if (!force && this.hasLoadedOnce && Date.now() - this.lastLoadedAt < 15000) {
+      return;
+    }
 
-    try {
+    if (this.inFlightLoad && !force) {
+      return this.inFlightLoad;
+    }
+
+    const run = async (): Promise<void> => {
+      if (!this.hasLoadedOnce) {
+        this.isLoading.set(true);
+      }
+      this.errorMessage.set(null);
+
+      try {
       const [sessionsRes, workoutsRes, exercisesRes] = await Promise.all([
         this.supabase
           .from('workout_sessions')
@@ -223,6 +238,8 @@ export class HistoryService {
 
       this.sessions.set(detailedSessions);
       this.exerciseTrends.set(trends);
+      this.hasLoadedOnce = true;
+      this.lastLoadedAt = Date.now();
     } catch (err) {
       this.errorMessage.set(
         err instanceof Error
@@ -231,7 +248,12 @@ export class HistoryService {
       );
     } finally {
       this.isLoading.set(false);
+      this.inFlightLoad = null;
     }
+    };
+
+    this.inFlightLoad = run();
+    return this.inFlightLoad;
   }
 
   private formatShortDate(iso: string): string {
