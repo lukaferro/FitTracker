@@ -192,6 +192,7 @@ describe('AiCoachService', () => {
   });
 
   it('invokes ai-coach Edge Function and falls back to local engine on error or offline', async () => {
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
     const service = TestBed.inject(AiCoachService);
 
     invokeMock.mockResolvedValueOnce({

@@ -95,14 +95,13 @@ describe('AuthService & auth guards', () => {
   afterEach(() => {
     localStorage.removeItem(AUTH_STORAGE_KEY);
     localStorage.removeItem(OFFLINE_QUEUE_KEY);
+    delete (navigator as { onLine?: boolean }).onLine;
     if (originalOnLineDescriptor) {
       Object.defineProperty(
         Navigator.prototype,
         'onLine',
         originalOnLineDescriptor
       );
-    } else {
-      setNavigatorOnline(true);
     }
     vi.restoreAllMocks();
   });
