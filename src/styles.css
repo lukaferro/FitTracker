@@ -95,6 +95,18 @@ body {
   overscroll-behavior-y: contain;
 }
 
+input,
+textarea,
+select {
+  scroll-margin-top: calc(env(safe-area-inset-top, 0px) + 96px);
+  scroll-margin-bottom: 120px;
+}
+
+body.keyboard-open app-hud-bottom-nav,
+body.keyboard-open app-rest-timer-bar {
+  display: none;
+}
+
 .material-symbols-outlined,
 .material-symbols-rounded,
 .material-symbols-sharp,

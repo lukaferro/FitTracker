@@ -84,6 +84,7 @@ export class App implements OnInit {
     }
 
     let scrollTimeoutId: ReturnType<typeof setTimeout> | null = null;
+    let blurTimeoutId: ReturnType<typeof setTimeout> | null = null;
     const excludedTypes = new Set([
       'checkbox',
       'radio',
@@ -91,63 +92,205 @@ export class App implements OnInit {
       'submit',
       'reset',
       'file',
+      'range',
+      'color',
+      'hidden',
     ]);
 
-    const keepFocusedFieldVisible = (): void => {
+    const isEditableField = (
+      el: Element | null,
+    ): el is HTMLInputElement | HTMLTextAreaElement => {
+      if (el instanceof HTMLTextAreaElement) {
+        return true;
+      }
+      if (el instanceof HTMLInputElement) {
+        return !excludedTypes.has((el.type || 'text').toLowerCase());
+      }
+      return false;
+    };
+
+    const getVisibleHeight = (): number =>
+      window.visualViewport
+        ? Math.min(window.innerHeight, window.visualViewport.height)
+        : window.innerHeight;
+
+    const findScrollableAncestor = (el: HTMLElement): HTMLElement | null => {
+      let current = el.parentElement;
+      while (current && current !== document.body) {
+        const overflowY = window.getComputedStyle(current).overflowY;
+        if (
+          (overflowY === 'auto' || overflowY === 'scroll') &&
+          current.scrollHeight > current.clientHeight + 4
+        ) {
+          return current;
+        }
+        current = current.parentElement;
+      }
+      return null;
+    };
+
+    const isTouchOrNative =
+      Capacitor.isNativePlatform() ||
+      (typeof window.matchMedia === 'function' &&
+        window.matchMedia('(pointer: coarse)').matches);
+
+    let lastViewportHeight = getVisibleHeight();
+    let maxViewportHeight = lastViewportHeight;
+
+    const adjustFocusedFieldPosition = (): void => {
       const active = document.activeElement;
-      if (
-        !(active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement)
-      ) {
+      if (!isEditableField(active)) {
         return;
       }
-      if (
-        active instanceof HTMLInputElement &&
-        excludedTypes.has((active.type || 'text').toLowerCase())
-      ) {
-        return;
+
+      const vvTop = window.visualViewport?.offsetTop ?? 0;
+      const vvHeight = getVisibleHeight();
+
+      const spacerBottom =
+        document.querySelector('[data-safe-top-spacer]')?.getBoundingClientRect().bottom ??
+        0;
+      const stickyHeader = document.querySelector('header.sticky');
+      let topObstruction = spacerBottom;
+      if (stickyHeader) {
+        const hRect = stickyHeader.getBoundingClientRect();
+        if (hRect.height > 0 && hRect.bottom <= vvHeight * 0.45) {
+          topObstruction = Math.max(spacerBottom, hRect.bottom);
+        }
+      }
+
+      const scrollContainer = findScrollableAncestor(active);
+      let bandTop = topObstruction + 16;
+      let bandBottom = vvHeight - 24;
+      if (scrollContainer) {
+        const cRect = scrollContainer.getBoundingClientRect();
+        bandTop = Math.max(topObstruction + 12, cRect.top - vvTop + 12);
+        bandBottom = Math.min(vvHeight - 20, cRect.bottom - vvTop - 16);
       }
 
       const rect = active.getBoundingClientRect();
-      const visibleHeight = window.visualViewport?.height ?? window.innerHeight;
-      const topMargin = 104;
-      const bottomMargin = Math.max(topMargin + 48, visibleHeight - 40);
+      const elTop = rect.top - vvTop;
+      const elBottom = rect.bottom - vvTop;
 
-      if (rect.top < topMargin || rect.bottom > bottomMargin) {
-        active.scrollIntoView({
-          behavior: 'smooth',
-          block: 'center',
-          inline: 'nearest',
-        });
+      if (bandBottom > bandTop + rect.height && elTop >= bandTop && elBottom <= bandBottom) {
+        return;
+      }
+
+      let deltaY: number;
+      if (bandBottom <= bandTop + rect.height) {
+        const targetTopInView =
+          topObstruction + Math.max(8, (vvHeight - topObstruction - rect.height) / 2);
+        deltaY = elTop - targetTopInView;
+      } else if (elTop < bandTop) {
+        deltaY = elTop - (bandTop + 12);
+      } else {
+        deltaY = elBottom - (bandBottom - 16);
+      }
+
+      if (scrollContainer) {
+        const currentScrollTop = scrollContainer.scrollTop;
+        const maxScroll = Math.max(
+          0,
+          scrollContainer.scrollHeight - scrollContainer.clientHeight,
+        );
+        const targetScrollTop = Math.max(0, Math.min(maxScroll, currentScrollTop + deltaY));
+        if (Math.abs(targetScrollTop - currentScrollTop) >= 8) {
+          scrollContainer.scrollTo({ top: targetScrollTop, behavior: 'smooth' });
+        }
+        return;
+      }
+
+      const currentScrollTop = window.scrollY;
+      const maxScroll = Math.max(
+        0,
+        document.documentElement.scrollHeight - window.innerHeight,
+      );
+      const targetScrollTop = Math.max(0, Math.min(maxScroll, currentScrollTop + deltaY));
+      if (Math.abs(targetScrollTop - currentScrollTop) >= 8) {
+        window.scrollTo({ top: targetScrollTop, behavior: 'smooth' });
       }
     };
 
-    const scheduleCheck = (): void => {
+    const cancelPendingScroll = (): void => {
       if (scrollTimeoutId !== null) {
         clearTimeout(scrollTimeoutId);
-      }
-      scrollTimeoutId = setTimeout(() => {
         scrollTimeoutId = null;
-        keepFocusedFieldVisible();
-      }, 180);
+      }
     };
 
-    const onFocusIn = (): void => {
-      scheduleCheck();
+    const scheduleSettledScroll = (): void => {
+      cancelPendingScroll();
+      scrollTimeoutId = setTimeout(() => {
+        scrollTimeoutId = null;
+        adjustFocusedFieldPosition();
+      }, 280);
+    };
+
+    const onFocusIn = (event: FocusEvent): void => {
+      const target = event.target instanceof Element ? event.target : document.activeElement;
+      if (!isEditableField(target)) {
+        return;
+      }
+      if (blurTimeoutId !== null) {
+        clearTimeout(blurTimeoutId);
+        blurTimeoutId = null;
+      }
+      if (isTouchOrNative) {
+        document.body.classList.add('keyboard-open');
+      }
+      scheduleSettledScroll();
+    };
+
+    const onFocusOut = (): void => {
+      if (blurTimeoutId !== null) {
+        clearTimeout(blurTimeoutId);
+      }
+      blurTimeoutId = setTimeout(() => {
+        blurTimeoutId = null;
+        if (!isEditableField(document.activeElement)) {
+          document.body.classList.remove('keyboard-open');
+          cancelPendingScroll();
+        }
+      }, 120);
     };
 
     const onViewportResize = (): void => {
-      keepFocusedFieldVisible();
+      const nextHeight = getVisibleHeight();
+      if (nextHeight > maxViewportHeight) {
+        maxViewportHeight = nextHeight;
+      }
+
+      if (nextHeight >= maxViewportHeight - 80) {
+        document.body.classList.remove('keyboard-open');
+        cancelPendingScroll();
+      } else if (nextHeight < lastViewportHeight - 24 && isEditableField(document.activeElement)) {
+        if (isTouchOrNative) {
+          document.body.classList.add('keyboard-open');
+        }
+        scheduleSettledScroll();
+      }
+
+      lastViewportHeight = nextHeight;
+    };
+
+    const onTouchStart = (): void => {
+      cancelPendingScroll();
     };
 
     document.addEventListener('focusin', onFocusIn, true);
+    document.addEventListener('focusout', onFocusOut, true);
     window.visualViewport?.addEventListener('resize', onViewportResize);
+    window.addEventListener('touchstart', onTouchStart, { passive: true });
 
     this.destroyRef.onDestroy(() => {
-      if (scrollTimeoutId !== null) {
-        clearTimeout(scrollTimeoutId);
+      cancelPendingScroll();
+      if (blurTimeoutId !== null) {
+        clearTimeout(blurTimeoutId);
       }
+      document.body.classList.remove('keyboard-open');
       document.removeEventListener('focusin', onFocusIn, true);
+      document.removeEventListener('focusout', onFocusOut, true);
       window.visualViewport?.removeEventListener('resize', onViewportResize);
+      window.removeEventListener('touchstart', onTouchStart);
     });
   }
 

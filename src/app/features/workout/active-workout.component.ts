@@ -131,7 +131,7 @@ interface SessionPersonalRecord {
       <main
         class="relative z-10 flex-1 px-4 pt-3"
         [class.pb-40]="timerService.isActive()"
-        [class.pb-12]="!timerService.isActive()"
+        [class.pb-24]="!timerService.isActive()"
       >
         @if (isLoading()) {
           <div class="flex flex-col gap-4" aria-label="Loading exercise cards">
