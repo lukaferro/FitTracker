@@ -15,11 +15,14 @@ Gestisci le tue schede (Upper/Lower/Full Body/Custom), importa file PDF, Excel (
 
 | Feature | Descrizione |
 |---------|-------------|
-| 📋 **Schede multi-giorno** | Upper / Lower / Full Body / Custom con drag-reorder |
-| 📥 **Smart Import** | PDF, Excel (.xlsx/.xls), CSV, TSV, Testo incollato |
-| 🤖 **AI Parser** | Estrae esercizi, serie, ripetizioni, recupero, gruppi muscolari |
+| 📋 **Schede multi-giorno** | Rotazione continua Upper / Lower / Full Body / Custom (nessun reset settimanale) |
+| 🔀 **Varianti esercizi** | Selettore varianti con pesi/storico separati + aggiunta al volo durante l'allenamento |
+| 📥 **Smart Import** | PDF, Excel (.xlsx/.xls), CSV, TSV, testo con riconoscimento varianti multi-divisore |
+| 💡 **Coach in-workout** | Suggerimento peso/rep per serie successiva, note per esercizio, riordino reale e animazione completamento |
+| 🤖 **AI Tactical Coach** | Consigli su progressioni/stalli, deload, varianti e riordino giorni per palestra, affollamento e abitudini (con conferma esplicita) |
 | 📊 **Statistiche RPG** | XP, livelli, medaglie, streak, volume per gruppo muscolare |
-| ⏱ **Rest Timer** | Timer recupero integrato con vibrazione/suono |
+| ⏱ **Rest Timer Android** | Avviso tipo sveglia, HUD cyberpunk, rimozione automatica all'apertura e tap diretto sull'esercizio in corso |
+| 🔔 **Promemoria** | Notifiche configurabili per giorni di allenamento, streak a rischio e richiami (max 1/giorno per tipo) |
 | ☁️ **Sync Supabase** | Backup cloud, multi-device, offline-first |
 | 🔄 **Auto-update** | Controllo versioni via Supabase Storage (APK) |
 | 🎨 **UI Cyberpunk** | Tailwind CSS + Material Symbols, dark mode nativo |
@@ -39,8 +42,8 @@ Gestisci le tue schede (Upper/Lower/Full Body/Custom), importa file PDF, Excel (
 git clone https://github.com/lukaferro/FitTracker.git
 cd FitTracker
 
-# Installa dipendenze
-npm ci
+# Installa dipendenze (su npm 12+ abilitare tarball remoto per xlsx)
+npm ci --allow-remote=all
 
 # Crea src/environments/environment.ts e environment.development.ts
 # con supabaseUrl e supabaseKey del tuo progetto Supabase
@@ -110,11 +113,11 @@ app-releases/
 ### `version.json` format
 ```json
 {
-  "version": "1.2.8",
-  "versionCode": 10208,
+  "version": "1.5.0",
+  "versionCode": 10500,
   "apkUrl": "https://<PROJECT>.supabase.co/storage/v1/object/public/app-releases/app-release.apk",
-  "changelog": "Release v1.2.8",
-  "publishedAt": "2026-12-09T18:00:00.000Z"
+  "changelog": "Release v1.5.0",
+  "publishedAt": "2026-12-21T15:00:00.000Z"
 }
 ```
 
@@ -134,7 +137,7 @@ npm run android:publish-release "Changelog opzionale"
 
 ## 🤖 GitHub Actions - Release Automatica
 
-Ogni push di un tag `v*` (es. `v1.2.8`) esegue:
+Ogni push di un tag `v*` (es. `v1.5.0`) esegue:
 1. Generazione `environment.ts` / `environment.development.ts` dai secret e test Vitest (`npx ng test --watch=false`)
 2. Build Angular produzione + `npx cap sync android`
 3. Build APK Release firmato con keystore (`./gradlew assembleRelease`)
@@ -168,8 +171,8 @@ base64 -w 0 fit-tracker-release.keystore
 
 ### Trigger release
 ```bash
-git tag v1.2.0
-git push origin v1.2.0
+git tag -a v1.5.0 -m "Release v1.5.0"
+git push origin v1.5.0
 # GitHub Actions fa tutto il resto ✨
 ```
 
@@ -182,30 +185,38 @@ src/
 ├── app/
 │   ├── core/
 │   │   ├── guards/           # authGuard, guestOnlyGuard (route protette)
-│   │   ├── models/           # Workout, Exercise, SplitType, Session
+│   │   ├── models/           # Workout, Exercise, Session, CoachContext, Reminders, Varianti, Suggerimenti serie
 │   │   ├── services/
 │   │   │   ├── auth.service.ts         # Login email/password + sessione offline
-│   │   │   ├── workout.service.ts      # CRUD schede + coda offline protetta
+│   │   │   ├── workout.service.ts      # CRUD schede + coda offline protetta + varianti/note/ordine
 │   │   │   ├── supabase.service.ts     # Client Supabase + persistenza sessione
-│   │   │   ├── ai-coach.service.ts     # Edge Function AI parser
+│   │   │   ├── ai-coach.service.ts     # AI Tactical Coach + context palestra/affollamento
+│   │   │   ├── reminder.service.ts     # Promemoria allenamento e streak (anti-spam)
 │   │   │   ├── app-update.service.ts   # Auto-update da Supabase
-│   │   │   └── timer.service.ts        # Rest timer
+│   │   │   └── timer.service.ts        # Rest timer + bridge nativo Android
 │   │   └── version.ts        # APP_VERSION, APP_VERSION_CODE
 │   ├── features/
 │   │   ├── auth/             # LoginComponent (solo accesso, no registrazione)
-│   │   ├── home/             # Dashboard + quick actions
-│   │   ├── workout/          # Active workout + exercise cards
-│   │   ├── history/          # Cronologia sessioni + stats
+│   │   ├── home/             # Dashboard + proposta Coach AI con conferma esplicita
+│   │   ├── workout/          # Active workout, varianti, note, riordino, suggerimenti serie
+│   │   ├── history/          # Cronologia sessioni + ordine reale + note per esercizio
+│   │   ├── stats/            # Coach AI, profilo palestra/affollamento, promemoria
 │   │   ├── character/        # Profilo RPG (XP, level, medals)
-│   │   ├── import/           # Smart Import Modal + Parser
+│   │   ├── import/           # Smart Import Modal + Parser varianti multi-divisore
 │   │   │   ├── smart-import-modal.component.ts
 │   │   │   └── plan-import.service.ts  # PDF/Excel/CSV parsing
 │   │   ├── onboarding/       # Wizard prima configurazione
 │   │   └── shared/           # UI components (HUD, i18n, etc.)
 │   └── environments/         # environment.ts (Supabase config)
+├── android/app/src/main/java/com/lucaferro/fittracker/
+│   ├── RestTimerController.java        # Sveglia recupero, HUD cyberpunk, auto-dismiss foreground
+│   ├── RestTimerNativePlugin.java      # Bridge Capacitor timer + promemoria
+│   ├── RestTimerStore.java             # Persistenza stato timer & deep-link esercizio
+│   ├── RestTimerActionReceiver.java    # Azioni notifica, sveglia e promemoria
+│   └── WorkoutReminderController.java  # Promemoria allenamento/streak anti-spam
 ├── supabase/
-│   ├── functions/ai-coach/   # Edge Function (Deno) - AI parser
-│   └── migrations/           # Schema DB (workouts, exercises, sessions)
+│   ├── functions/ai-coach/   # Edge Function (Deno) - AI Coach & parser varianti
+│   └── migrations/           # Schema DB (workouts, exercises, sessions, session_exercise_logs)
 └── scripts/
     └── publish-android-release.mjs  # Upload APK + manifest su Supabase
 ```
@@ -216,10 +227,11 @@ src/
 
 Lo schema completo è versionato in [supabase/migrations/](supabase/migrations):
 - `workouts`: schede di allenamento (`split_type`, `is_active`, `order_index`)
-- `exercises`: esercizi collegati a ciascuna scheda (`target_sets`, `target_reps`, `rest_seconds`, `muscle_group`)
+- `exercises`: esercizi collegati a ciascuna scheda (`target_sets`, `target_reps`, `rest_seconds`, `muscle_group`, `variants`)
 - `workout_sessions`: sessioni svolte (`started_at`, `completed_at`, `duration_minutes`)
-- `set_logs`: serie registrate (`weight_kg`, `reps`, `rpe`, `is_warmup`)
-- `user_preferences`: lingua (`it`/`en`), equipaggiamento e flag onboarding
+- `set_logs`: serie registrate (`weight_kg`, `reps`, `rpe`, `is_warmup`, `variant_name`, `execution_order`)
+- `session_exercise_logs`: note per singolo esercizio, variante selezionata e ordine reale eseguito per sessione
+- `user_preferences`: lingua (`it`/`en`), equipaggiamento, flag onboarding, `coach_context` (palestra/affollamento/abitudini) e `reminder_preferences`
 - `workout_categories`: categorie personalizzate con colore associato
 - Storage bucket pubblico `app-releases`: distribuzione di `app-release.apk` e `version.json`
 

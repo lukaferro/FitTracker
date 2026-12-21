@@ -26,8 +26,14 @@ public class RestTimerActionReceiver extends BroadcastReceiver {
             case RestTimerController.ACTION_SKIP:
                 RestTimerController.cancel(context, true);
                 break;
+            case RestTimerController.ACTION_DISMISS_ALARM:
+                RestTimerController.dismissFinishedAlarm(context);
+                break;
             case RestTimerController.ACTION_ALARM_FIRED:
                 RestTimerController.onAlarmFired(context);
+                break;
+            case WorkoutReminderController.ACTION_REMINDER_FIRED:
+                WorkoutReminderController.onReminderAlarmFired(context, intent);
                 break;
             default:
                 break;

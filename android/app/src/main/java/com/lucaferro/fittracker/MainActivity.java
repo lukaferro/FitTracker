@@ -119,12 +119,18 @@ public class MainActivity extends BridgeActivity {
         if (intent == null || !RestTimerController.ACTION_OPEN_WORKOUT.equals(intent.getAction())) {
             return;
         }
+        RestTimerController.onAppForegrounded(this);
         String workoutId = intent.getStringExtra(RestTimerController.EXTRA_WORKOUT_ID);
+        String exerciseId = intent.getStringExtra(RestTimerController.EXTRA_EXERCISE_ID);
         if (workoutId != null && !workoutId.trim().isEmpty()) {
-            String trimmed = workoutId.trim();
-            RestTimerStore.setPendingOpenWorkoutId(this, trimmed);
+            String trimmedWorkout = workoutId.trim();
+            String trimmedExercise =
+                exerciseId != null && !exerciseId.trim().isEmpty()
+                    ? exerciseId.trim()
+                    : null;
+            RestTimerStore.setPendingOpenTarget(this, trimmedWorkout, trimmedExercise);
             if (emitEvent) {
-                RestTimerNativePlugin.emitOpenWorkout(trimmed);
+                RestTimerNativePlugin.emitOpenWorkout(trimmedWorkout, trimmedExercise);
             }
         }
     }

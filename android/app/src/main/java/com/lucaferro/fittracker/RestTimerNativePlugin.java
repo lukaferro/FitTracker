@@ -8,6 +8,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.provider.Settings;
 import androidx.activity.result.ActivityResult;
+import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.PermissionState;
 import com.getcapacitor.Plugin;
@@ -53,19 +54,17 @@ public class RestTimerNativePlugin extends Plugin {
         activeInstance = new WeakReference<>(this);
         foreground = true;
 
+        // #11 & #1: opening or returning to the app immediately dismisses timer & ringing alarm notifications.
+        RestTimerController.onAppForegrounded(getContext());
+
         RestTimerStore.State state = RestTimerStore.loadNormalizedState(getContext());
-        if (!state.active) {
-            RestTimerController.cancelNotification(
-                getContext(),
-                RestTimerController.NOTIFICATION_ID_ONGOING
-            );
-        }
         emitStateChanged(state.toJSObject(false));
     }
 
     @Override
     protected void handleOnPause() {
         foreground = false;
+        RestTimerController.onAppBackgrounded(getContext());
         super.handleOnPause();
     }
 
@@ -90,6 +89,10 @@ public class RestTimerNativePlugin extends Plugin {
     }
 
     static void emitOpenWorkout(String workoutId) {
+        emitOpenWorkout(workoutId, null);
+    }
+
+    static void emitOpenWorkout(String workoutId, String exerciseId) {
         if (workoutId == null || workoutId.trim().isEmpty()) {
             return;
         }
@@ -97,6 +100,9 @@ public class RestTimerNativePlugin extends Plugin {
         if (instance != null) {
             JSObject payload = new JSObject();
             payload.put("workoutId", workoutId.trim());
+            if (exerciseId != null && !exerciseId.trim().isEmpty()) {
+                payload.put("exerciseId", exerciseId.trim());
+            }
             instance.notifyListeners(EVENT_OPEN_WORKOUT, payload, true);
         }
     }
@@ -212,6 +218,7 @@ public class RestTimerNativePlugin extends Plugin {
         int seconds = call.getInt("seconds", 90);
         String exerciseName = call.getString("exerciseName", "");
         String workoutId = call.getString("workoutId", "");
+        String exerciseId = call.getString("exerciseId", "");
         JSObject labels = call.getObject("labels");
 
         RestTimerStore.State state = RestTimerController.start(
@@ -219,6 +226,7 @@ public class RestTimerNativePlugin extends Plugin {
             seconds,
             exerciseName,
             workoutId,
+            exerciseId,
             labels
         );
         call.resolve(state.toJSObject(false));
@@ -254,10 +262,7 @@ public class RestTimerNativePlugin extends Plugin {
     public void getState(PluginCall call) {
         RestTimerStore.State state = RestTimerStore.loadNormalizedState(getContext());
         if (!state.active) {
-            RestTimerController.cancelNotification(
-                getContext(),
-                RestTimerController.NOTIFICATION_ID_ONGOING
-            );
+            RestTimerController.onAppForegrounded(getContext());
         }
         call.resolve(state.toJSObject(false));
     }
@@ -265,9 +270,13 @@ public class RestTimerNativePlugin extends Plugin {
     @PluginMethod
     public void getPendingWorkoutId(PluginCall call) {
         String workoutId = RestTimerStore.getPendingOpenWorkoutId(getContext());
+        String exerciseId = RestTimerStore.getPendingOpenExerciseId(getContext());
         JSObject res = new JSObject();
         if (workoutId != null) {
             res.put("workoutId", workoutId);
+        }
+        if (exerciseId != null) {
+            res.put("exerciseId", exerciseId);
         }
         call.resolve(res);
     }
@@ -275,6 +284,19 @@ public class RestTimerNativePlugin extends Plugin {
     @PluginMethod
     public void clearPendingWorkoutId(PluginCall call) {
         RestTimerStore.clearPendingOpenWorkoutId(getContext());
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void scheduleReminders(PluginCall call) {
+        JSArray reminders = call.getArray("reminders");
+        WorkoutReminderController.scheduleReminders(getContext(), reminders);
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void cancelReminders(PluginCall call) {
+        WorkoutReminderController.cancelAllReminders(getContext());
         call.resolve();
     }
 }

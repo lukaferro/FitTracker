@@ -2,11 +2,14 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
+    android:background="@drawable/bg_notif_hud_panel"
     android:orientation="vertical"
-    android:paddingTop="4dp"
-    android:paddingBottom="4dp">
+    android:paddingLeft="12dp"
+    android:paddingTop="10dp"
+    android:paddingRight="12dp"
+    android:paddingBottom="10dp">
 
-    <!-- Header: Exercise Title + Status Badge -->
+    <!-- Header: Exercise Title + HUD Status Chip -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -23,7 +26,7 @@
             android:maxLines="1"
             android:paddingRight="8dp"
             android:singleLine="true"
-            android:textColor="@color/notif_title_text"
+            android:textColor="#E1E2EC"
             android:textSize="14sp"
             android:textStyle="bold" />
 
@@ -31,22 +34,27 @@
             android:id="@+id/notif_status_badge"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:fontFamily="sans-serif-medium"
+            android:background="@drawable/bg_notif_chip_cyan"
+            android:fontFamily="monospace"
             android:letterSpacing="0.08"
             android:maxLines="1"
+            android:paddingLeft="8dp"
+            android:paddingTop="3dp"
+            android:paddingRight="8dp"
+            android:paddingBottom="3dp"
             android:singleLine="true"
             android:textAllCaps="true"
-            android:textColor="#06B6D4"
-            android:textSize="11sp"
+            android:textColor="#22D3EE"
+            android:textSize="10sp"
             android:textStyle="bold" />
     </LinearLayout>
 
-    <!-- Giant Central Countdown -->
+    <!-- Giant Central Cyberpunk Countdown -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="4dp"
-        android:layout_marginBottom="8dp"
+        android:layout_marginTop="6dp"
+        android:layout_marginBottom="10dp"
         android:gravity="center"
         android:orientation="horizontal">
 
@@ -56,8 +64,8 @@
             android:layout_height="wrap_content"
             android:fontFamily="monospace"
             android:includeFontPadding="false"
-            android:textColor="#06B6D4"
-            android:textSize="40sp"
+            android:textColor="#22D3EE"
+            android:textSize="44sp"
             android:textStyle="bold" />
 
         <TextView
@@ -67,12 +75,12 @@
             android:fontFamily="monospace"
             android:includeFontPadding="false"
             android:textColor="#F59E0B"
-            android:textSize="40sp"
+            android:textSize="44sp"
             android:textStyle="bold"
             android:visibility="gone" />
     </LinearLayout>
 
-    <!-- Bottom Row: Large Round Action Buttons -->
+    <!-- Bottom Row: Crisp Tactical Action Buttons -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -88,9 +96,9 @@
 
             <LinearLayout
                 android:id="@+id/notif_btn_pause_resume"
-                android:layout_width="48dp"
-                android:layout_height="48dp"
-                android:background="@drawable/bg_timer_btn_circle_dark"
+                android:layout_width="52dp"
+                android:layout_height="44dp"
+                android:background="@drawable/bg_notif_btn_hud"
                 android:clickable="true"
                 android:focusable="true"
                 android:gravity="center">
@@ -107,12 +115,14 @@
                 android:id="@+id/notif_label_pause_resume"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="3dp"
-                android:fontFamily="sans-serif-medium"
+                android:layout_marginTop="4dp"
+                android:fontFamily="monospace"
                 android:maxLines="1"
                 android:singleLine="true"
-                android:textColor="@color/notif_subtitle_text"
-                android:textSize="11sp" />
+                android:textAllCaps="true"
+                android:textColor="#A9ABB4"
+                android:textSize="10sp"
+                android:textStyle="bold" />
         </LinearLayout>
 
         <LinearLayout
@@ -124,16 +134,16 @@
 
             <TextView
                 android:id="@+id/notif_btn_add15"
-                android:layout_width="48dp"
-                android:layout_height="48dp"
-                android:background="@drawable/bg_timer_btn_circle_dark"
+                android:layout_width="52dp"
+                android:layout_height="44dp"
+                android:background="@drawable/bg_notif_btn_hud"
                 android:clickable="true"
                 android:focusable="true"
                 android:fontFamily="monospace"
                 android:gravity="center"
                 android:includeFontPadding="false"
                 android:text="+15"
-                android:textColor="@color/notif_btn_text"
+                android:textColor="#E1E2EC"
                 android:textSize="14sp"
                 android:textStyle="bold" />
 
@@ -141,12 +151,14 @@
                 android:id="@+id/notif_label_add15"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="3dp"
-                android:fontFamily="sans-serif-medium"
+                android:layout_marginTop="4dp"
+                android:fontFamily="monospace"
                 android:maxLines="1"
                 android:singleLine="true"
-                android:textColor="@color/notif_subtitle_text"
-                android:textSize="11sp" />
+                android:textAllCaps="true"
+                android:textColor="#A9ABB4"
+                android:textSize="10sp"
+                android:textStyle="bold" />
         </LinearLayout>
 
         <LinearLayout
@@ -158,9 +170,9 @@
 
             <LinearLayout
                 android:id="@+id/notif_btn_skip"
-                android:layout_width="48dp"
-                android:layout_height="48dp"
-                android:background="@drawable/bg_timer_btn_circle_amber"
+                android:layout_width="52dp"
+                android:layout_height="44dp"
+                android:background="@drawable/bg_notif_btn_amber"
                 android:clickable="true"
                 android:focusable="true"
                 android:gravity="center">
@@ -176,12 +188,13 @@
                 android:id="@+id/notif_label_skip"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="3dp"
-                android:fontFamily="sans-serif-medium"
+                android:layout_marginTop="4dp"
+                android:fontFamily="monospace"
                 android:maxLines="1"
                 android:singleLine="true"
+                android:textAllCaps="true"
                 android:textColor="#F59E0B"
-                android:textSize="11sp"
+                android:textSize="10sp"
                 android:textStyle="bold" />
         </LinearLayout>
     </LinearLayout>

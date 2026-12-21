@@ -15,13 +15,16 @@ final class RestTimerStore {
     private static final String KEY_TOTAL_SECONDS = "total_seconds";
     private static final String KEY_EXERCISE_NAME = "exercise_name";
     private static final String KEY_WORKOUT_ID = "workout_id";
+    private static final String KEY_EXERCISE_ID = "exercise_id";
     private static final String KEY_PENDING_OPEN_WORKOUT_ID = "pending_open_workout_id";
+    private static final String KEY_PENDING_OPEN_EXERCISE_ID = "pending_open_exercise_id";
     private static final String KEY_STARTUP_PERMS_PROMPTED = "startup_perms_prompted";
 
     private static final String KEY_LABEL_PAUSE = "label_pause";
     private static final String KEY_LABEL_RESUME = "label_resume";
     private static final String KEY_LABEL_ADD15 = "label_add_15";
     private static final String KEY_LABEL_SKIP = "label_skip";
+    private static final String KEY_LABEL_STOP_ALARM = "label_stop_alarm";
     private static final String KEY_LABEL_PAUSED_PREFIX = "label_paused_prefix";
     private static final String KEY_LABEL_RUNNING_SUBTITLE = "label_running_subtitle";
     private static final String KEY_LABEL_FALLBACK_TITLE = "label_fallback_title";
@@ -39,11 +42,13 @@ final class RestTimerStore {
         int totalSeconds;
         String exerciseName = "";
         String workoutId = "";
+        String exerciseId = "";
 
         String labelPause = "Pausa";
         String labelResume = "Riprendi";
         String labelAdd15 = "+15 s";
         String labelSkip = "Salta";
+        String labelStopAlarm = "Ferma sveglia";
         String labelPausedPrefix = "In pausa";
         String labelRunningSubtitle = "Recupero in corso";
         String labelFallbackTitle = "Recupero";
@@ -61,6 +66,7 @@ final class RestTimerStore {
             obj.put("totalSeconds", totalSeconds);
             obj.put("exerciseName", exerciseName != null ? exerciseName : "");
             obj.put("workoutId", workoutId != null ? workoutId : "");
+            obj.put("exerciseId", exerciseId != null ? exerciseId : "");
             obj.put("completed", completed);
             return obj;
         }
@@ -80,11 +86,13 @@ final class RestTimerStore {
         s.totalSeconds = Math.max(0, sp.getInt(KEY_TOTAL_SECONDS, 0));
         s.exerciseName = sp.getString(KEY_EXERCISE_NAME, "");
         s.workoutId = sp.getString(KEY_WORKOUT_ID, "");
+        s.exerciseId = sp.getString(KEY_EXERCISE_ID, "");
 
         s.labelPause = sp.getString(KEY_LABEL_PAUSE, "Pausa");
         s.labelResume = sp.getString(KEY_LABEL_RESUME, "Riprendi");
         s.labelAdd15 = sp.getString(KEY_LABEL_ADD15, "+15 s");
         s.labelSkip = sp.getString(KEY_LABEL_SKIP, "Salta");
+        s.labelStopAlarm = sp.getString(KEY_LABEL_STOP_ALARM, "Ferma sveglia");
         s.labelPausedPrefix = sp.getString(KEY_LABEL_PAUSED_PREFIX, "In pausa");
         s.labelRunningSubtitle = sp.getString(KEY_LABEL_RUNNING_SUBTITLE, "Recupero in corso");
         s.labelFallbackTitle = sp.getString(KEY_LABEL_FALLBACK_TITLE, "Recupero");
@@ -143,10 +151,12 @@ final class RestTimerStore {
             .putInt(KEY_TOTAL_SECONDS, s.totalSeconds)
             .putString(KEY_EXERCISE_NAME, s.exerciseName != null ? s.exerciseName : "")
             .putString(KEY_WORKOUT_ID, s.workoutId != null ? s.workoutId : "")
+            .putString(KEY_EXERCISE_ID, s.exerciseId != null ? s.exerciseId : "")
             .putString(KEY_LABEL_PAUSE, s.labelPause)
             .putString(KEY_LABEL_RESUME, s.labelResume)
             .putString(KEY_LABEL_ADD15, s.labelAdd15)
             .putString(KEY_LABEL_SKIP, s.labelSkip)
+            .putString(KEY_LABEL_STOP_ALARM, s.labelStopAlarm)
             .putString(KEY_LABEL_PAUSED_PREFIX, s.labelPausedPrefix)
             .putString(KEY_LABEL_RUNNING_SUBTITLE, s.labelRunningSubtitle)
             .putString(KEY_LABEL_FALLBACK_TITLE, s.labelFallbackTitle)
@@ -168,13 +178,21 @@ final class RestTimerStore {
     }
 
     static void setPendingOpenWorkoutId(Context context, String workoutId) {
+        setPendingOpenTarget(context, workoutId, null);
+    }
+
+    static void setPendingOpenTarget(Context context, String workoutId, String exerciseId) {
         if (workoutId == null || workoutId.trim().isEmpty()) {
             return;
         }
-        prefs(context)
-            .edit()
-            .putString(KEY_PENDING_OPEN_WORKOUT_ID, workoutId.trim())
-            .commit();
+        SharedPreferences.Editor editor = prefs(context).edit();
+        editor.putString(KEY_PENDING_OPEN_WORKOUT_ID, workoutId.trim());
+        if (exerciseId != null && !exerciseId.trim().isEmpty()) {
+            editor.putString(KEY_PENDING_OPEN_EXERCISE_ID, exerciseId.trim());
+        } else {
+            editor.remove(KEY_PENDING_OPEN_EXERCISE_ID);
+        }
+        editor.commit();
     }
 
     static String getPendingOpenWorkoutId(Context context) {
@@ -185,8 +203,20 @@ final class RestTimerStore {
         return id.trim();
     }
 
+    static String getPendingOpenExerciseId(Context context) {
+        String id = prefs(context).getString(KEY_PENDING_OPEN_EXERCISE_ID, null);
+        if (id == null || id.trim().isEmpty()) {
+            return null;
+        }
+        return id.trim();
+    }
+
     static void clearPendingOpenWorkoutId(Context context) {
-        prefs(context).edit().remove(KEY_PENDING_OPEN_WORKOUT_ID).commit();
+        prefs(context)
+            .edit()
+            .remove(KEY_PENDING_OPEN_WORKOUT_ID)
+            .remove(KEY_PENDING_OPEN_EXERCISE_ID)
+            .commit();
     }
 
     static boolean hasPromptedStartupPermissions(Context context) {

@@ -9,7 +9,10 @@ import {
 
 interface ListenerRegistry {
   stateChanged: ((state: RestTimerNativeState) => void)[];
-  openWorkout: ((payload: { workoutId?: string | null }) => void)[];
+  openWorkout: ((payload: {
+    workoutId?: string | null;
+    exerciseId?: string | null;
+  }) => void)[];
 }
 
 function createMockNativeBridge(isNative: boolean) {
@@ -106,7 +109,10 @@ function createMockNativeBridge(isNative: boolean) {
         );
       } else if (eventName === 'restTimerOpenWorkout') {
         listeners.openWorkout.push(
-          cb as (payload: { workoutId?: string | null }) => void
+          cb as (payload: {
+            workoutId?: string | null;
+            exerciseId?: string | null;
+          }) => void
         );
       }
       return { remove: vi.fn(async () => undefined) };
@@ -138,6 +144,7 @@ describe('TimerService (Web)', () => {
   let service: TimerService;
 
   beforeEach(() => {
+    localStorage.clear();
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-12-04T12:00:00Z'));
     TestBed.configureTestingModule({});
@@ -340,5 +347,68 @@ describe('TimerService (RestTimerNative Android bridge)', () => {
     expect(mock.plugin.requestPermissionsIfNeeded).toHaveBeenCalledWith({
       source: 'startup',
     });
+  });
+
+  it('resets silently without firing a delayed alert when expired far in the past (#1)', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-04T12:00:00Z'));
+    const vibrateSpy = vi.fn();
+    Object.defineProperty(navigator, 'vibrate', {
+      value: vibrateSpy,
+      configurable: true,
+    });
+
+    const mock = createMockNativeBridge(true);
+    TestBed.configureTestingModule({
+      providers: [{ provide: REST_TIMER_NATIVE_BRIDGE, useValue: mock.bridge }],
+    });
+    const service = TestBed.inject(TimerService);
+    await flushMicrotasks();
+
+    service.start(10, 'Leg Press', 'wk-legs', 'ex-leg-press');
+    await flushMicrotasks();
+    vibrateSpy.mockClear();
+
+    // Simulate OS suspending WebView for 30 seconds past timer end
+    vi.setSystemTime(new Date('2026-12-04T12:00:40Z'));
+    await service.syncFromNative();
+
+    expect(service.isActive()).toBe(false);
+    expect(vibrateSpy).not.toHaveBeenCalled();
+  });
+
+  it('passes exerciseId and restores pendingFocusExerciseId when notification is tapped (#8)', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-04T12:00:00Z'));
+    const mock = createMockNativeBridge(true);
+    mock.plugin.getPendingWorkoutId.mockResolvedValue({
+      workoutId: 'wk-upper',
+      exerciseId: 'ex-incline-press',
+    } as { workoutId: string | null; exerciseId?: string | null });
+
+    TestBed.configureTestingModule({
+      providers: [{ provide: REST_TIMER_NATIVE_BRIDGE, useValue: mock.bridge }],
+    });
+    const service = TestBed.inject(TimerService);
+    await flushMicrotasks();
+
+    expect(service.pendingOpenWorkoutId()).toBe('wk-upper');
+    expect(service.pendingFocusExerciseId()).toBe('ex-incline-press');
+
+    service.start(90, 'Panca', 'wk-upper', 'ex-bench');
+    await flushMicrotasks();
+    expect(mock.plugin.start.mock.calls[0][0]).toMatchObject({
+      workoutId: 'wk-upper',
+      exerciseId: 'ex-bench',
+    });
+
+    mock.listeners.openWorkout[0]?.({
+      workoutId: 'wk-upper',
+      exerciseId: 'ex-bench',
+    });
+    expect(service.pendingFocusExerciseId()).toBe('ex-bench');
+
+    service.clearPendingFocusExerciseId();
+    expect(service.pendingFocusExerciseId()).toBeNull();
   });
 });

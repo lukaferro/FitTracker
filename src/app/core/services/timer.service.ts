@@ -12,12 +12,14 @@ import {
   registerPlugin,
 } from '@capacitor/core';
 import { I18nService } from '../../features/shared/i18n.service';
+import type { ScheduledReminderItem } from '../models';
 
 export interface RestTimerNativeLabels {
   pause: string;
   resume: string;
   add15: string;
   skip: string;
+  stopAlarm: string;
   pausedPrefix: string;
   runningSubtitle: string;
   fallbackTitle: string;
@@ -35,6 +37,7 @@ export interface RestTimerNativeState {
   totalSeconds: number;
   exerciseName: string;
   workoutId: string;
+  exerciseId?: string;
   completed?: boolean;
 }
 
@@ -43,6 +46,7 @@ export interface RestTimerNativePlugin {
     seconds: number;
     exerciseName: string;
     workoutId: string;
+    exerciseId?: string;
     labels: RestTimerNativeLabels;
   }): Promise<RestTimerNativeState>;
   pause(): Promise<RestTimerNativeState>;
@@ -50,8 +54,15 @@ export interface RestTimerNativePlugin {
   addSeconds(options: { delta: number }): Promise<RestTimerNativeState>;
   cancel(options?: { emitEvent?: boolean }): Promise<RestTimerNativeState>;
   getState(): Promise<RestTimerNativeState>;
-  getPendingWorkoutId(): Promise<{ workoutId?: string | null }>;
+  getPendingWorkoutId(): Promise<{
+    workoutId?: string | null;
+    exerciseId?: string | null;
+  }>;
   clearPendingWorkoutId(): Promise<void>;
+  scheduleReminders?(options: {
+    reminders: ScheduledReminderItem[];
+  }): Promise<void>;
+  cancelReminders?(): Promise<void>;
   requestPermissionsIfNeeded?(options?: { source?: string }): Promise<{
     notificationsGranted: boolean;
     exactAlarmGranted: boolean;
@@ -62,7 +73,10 @@ export interface RestTimerNativePlugin {
   ): Promise<PluginListenerHandle>;
   addListener(
     eventName: 'restTimerOpenWorkout',
-    listenerFunc: (payload: { workoutId?: string | null }) => void
+    listenerFunc: (payload: {
+      workoutId?: string | null;
+      exerciseId?: string | null;
+    }) => void
   ): Promise<PluginListenerHandle>;
 }
 
@@ -93,6 +107,7 @@ export class TimerService {
   private intervalId: ReturnType<typeof setInterval> | null = null;
   private endsAt = 0;
   private activeWorkoutId = '';
+  private activeExerciseId = '';
   private readonly listenerHandles: PluginListenerHandle[] = [];
 
   readonly remainingSeconds = signal(0);
@@ -101,6 +116,7 @@ export class TimerService {
   readonly isPaused = signal(false);
   readonly exerciseName = signal('');
   readonly pendingOpenWorkoutId = signal<string | null>(null);
+  readonly pendingFocusExerciseId = signal<string | null>(null);
   readonly deferredOpenWorkoutId = signal<string | null>(null);
 
   readonly isActive = computed(() => this.totalSeconds() > 0);
@@ -133,6 +149,8 @@ export class TimerService {
       if (typeof document !== 'undefined') {
         visibilityHandler = () => {
           if (!document.hidden) {
+            // Pause local ticker briefly until native state arrives so stale timers never play a delayed beep (#1).
+            this.clearTimerInterval();
             void this.syncFromNative();
             void this.loadPendingWorkoutId();
           }
@@ -153,16 +171,23 @@ export class TimerService {
     });
   }
 
-  start(seconds: number, exerciseName = '', workoutId = ''): void {
+  start(
+    seconds: number,
+    exerciseName = '',
+    workoutId = '',
+    exerciseId = ''
+  ): void {
     const clamped = Math.max(1, Math.min(600, Math.round(seconds)));
     this.clearTimerInterval();
     this.totalSeconds.set(clamped);
     this.remainingSeconds.set(clamped);
     this.exerciseName.set(exerciseName);
     this.activeWorkoutId = workoutId;
+    this.activeExerciseId = exerciseId;
     this.isPaused.set(false);
     this.isRunning.set(true);
     this.endsAt = Date.now() + clamped * 1000;
+    this.saveLastActiveExerciseFallback(workoutId, exerciseId);
     this.startTicker();
 
     if (this.nativeBridge.isNative()) {
@@ -171,6 +196,7 @@ export class TimerService {
           seconds: clamped,
           exerciseName,
           workoutId,
+          exerciseId,
           labels: this.buildNativeLabels(),
         })
         .then((state) => {
@@ -271,9 +297,15 @@ export class TimerService {
     }
     try {
       const res = await this.nativeBridge.plugin.getPendingWorkoutId();
-      const id = res?.workoutId?.trim();
-      if (id) {
-        this.pendingOpenWorkoutId.set(id);
+      const workoutId = res?.workoutId?.trim();
+      const exerciseId = res?.exerciseId?.trim();
+      if (workoutId) {
+        this.pendingOpenWorkoutId.set(workoutId);
+        const resolvedExerciseId =
+          exerciseId || this.readLastActiveExerciseFallback(workoutId);
+        if (resolvedExerciseId) {
+          this.pendingFocusExerciseId.set(resolvedExerciseId);
+        }
       }
     } catch {
       // Ignore native bridge errors
@@ -287,6 +319,10 @@ export class TimerService {
         .clearPendingWorkoutId()
         .catch(() => undefined);
     }
+  }
+
+  clearPendingFocusExerciseId(): void {
+    this.pendingFocusExerciseId.set(null);
   }
 
   async requestNativePermissionsOnStartup(): Promise<void> {
@@ -327,8 +363,14 @@ export class TimerService {
     void this.nativeBridge.plugin
       .addListener('restTimerOpenWorkout', (payload) => {
         const id = payload?.workoutId?.trim();
+        const exerciseId = payload?.exerciseId?.trim();
         if (id) {
           this.pendingOpenWorkoutId.set(id);
+          const resolvedExerciseId =
+            exerciseId || this.readLastActiveExerciseFallback(id);
+          if (resolvedExerciseId) {
+            this.pendingFocusExerciseId.set(resolvedExerciseId);
+          }
         }
       })
       .then((handle) => this.listenerHandles.push(handle))
@@ -341,9 +383,11 @@ export class TimerService {
     }
 
     const wasActive = this.isActive();
+    const isHidden = typeof document !== 'undefined' && document.hidden;
 
     if (!state.active || state.totalSeconds <= 0) {
-      if (state.completed && wasActive) {
+      // Only trigger in-app alert if native explicitly flagged completion while visible (#1).
+      if (state.completed && wasActive && !isHidden) {
         this.triggerAlert();
       }
       this.resetState();
@@ -351,6 +395,7 @@ export class TimerService {
     }
 
     this.activeWorkoutId = state.workoutId ?? '';
+    this.activeExerciseId = state.exerciseId ?? '';
     this.exerciseName.set(state.exerciseName ?? '');
     this.totalSeconds.set(Math.max(1, state.totalSeconds));
 
@@ -369,7 +414,8 @@ export class TimerService {
         : Date.now() + Math.max(1, state.remainingSeconds) * 1000;
     const msLeft = targetEndsAt - Date.now();
     if (msLeft <= 0) {
-      if (wasActive) {
+      // Stale expiration (> 2.5s ago while backgrounded) must reset silently (#1).
+      if (wasActive && !isHidden && msLeft > -2500) {
         this.triggerAlert();
       }
       this.resetState();
@@ -391,6 +437,7 @@ export class TimerService {
         resume: 'Riprendi',
         add15: '+15 s',
         skip: 'Salta',
+        stopAlarm: 'Ferma sveglia',
         pausedPrefix: 'In pausa',
         runningSubtitle: 'Recupero in corso',
         fallbackTitle: 'Recupero',
@@ -404,6 +451,7 @@ export class TimerService {
       resume: 'Resume',
       add15: '+15 s',
       skip: 'Skip',
+      stopAlarm: 'Stop alarm',
       pausedPrefix: 'Paused',
       runningSubtitle: 'Rest timer running',
       fallbackTitle: 'Rest Timer',
@@ -428,6 +476,16 @@ export class TimerService {
         typeof document !== 'undefined' &&
         document.hidden
       ) {
+        return;
+      }
+      // If expired > 2.5s ago (e.g. WebView was suspended in background), reset silently without delayed beep (#1).
+      if (msLeft <= -2500) {
+        this.resetState();
+        if (this.nativeBridge.isNative()) {
+          void this.nativeBridge.plugin
+            .cancel({ emitEvent: false })
+            .catch(() => undefined);
+        }
         return;
       }
       this.completeTimer();
@@ -457,7 +515,34 @@ export class TimerService {
     this.isPaused.set(false);
     this.exerciseName.set('');
     this.activeWorkoutId = '';
+    this.activeExerciseId = '';
     this.endsAt = 0;
+  }
+
+  private saveLastActiveExerciseFallback(
+    workoutId: string,
+    exerciseId: string
+  ): void {
+    if (!workoutId || !exerciseId || typeof localStorage === 'undefined') {
+      return;
+    }
+    try {
+      localStorage.setItem(`fittracker_last_exercise_${workoutId}`, exerciseId);
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
+  private readLastActiveExerciseFallback(workoutId: string): string | null {
+    if (!workoutId || typeof localStorage === 'undefined') {
+      return null;
+    }
+    try {
+      const value = localStorage.getItem(`fittracker_last_exercise_${workoutId}`);
+      return value && value.trim() ? value.trim() : null;
+    } catch {
+      return null;
+    }
   }
 
   private clearTimerInterval(): void {

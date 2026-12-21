@@ -4,3 +4,4 @@ export * from './exercise-variants.util';
 export * from './set-suggestion.util';
 export * from './coach-context.model';
 export * from './coach-intelligence.util';
+export * from './reminders.model';

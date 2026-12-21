@@ -13,12 +13,14 @@ import {
   CrowdLevel,
   formatRestTime,
   GymDayPreference,
+  ReminderPreferences,
   Weekday,
   WEEKDAY_ORDER,
   Workout,
   WorkoutCategory,
 } from '../../core/models';
 import { AiCoachService } from '../../core/services/ai-coach.service';
+import { ReminderService } from '../../core/services/reminder.service';
 import { UserPreferencesService } from '../../core/services/user-preferences.service';
 import { WorkoutService } from '../../core/services/workout.service';
 import { HistoryService } from '../history/history.service';
@@ -535,6 +537,130 @@ import { computePlayerRpgProfile } from '../shared/rpg-stats.util';
           }
         </article>
 
+        <!-- 1c. Collapsible Notifications & Reminders Card (#9) -->
+        <article
+          class="flex w-full flex-col gap-3 rounded-md border border-outline-variant/80 border-t-tertiary/60 bg-surface-container/80 p-4 shadow-[0_12px_32px_rgba(0,0,0,0.55)] backdrop-blur-md"
+        >
+          <button
+            type="button"
+            (click)="toggleRemindersPanel()"
+            class="spring-interact flex w-full items-center justify-between gap-2 text-left"
+          >
+            <div class="min-w-0">
+              <h2 class="font-label text-[12px] text-tertiary uppercase">
+                {{ i18n.t('stats.remindersTitle') }}
+              </h2>
+              <p class="mt-0.5 font-body text-[12px] text-on-surface-variant">
+                {{ i18n.t('stats.remindersDesc') }}
+              </p>
+            </div>
+            <span
+              class="material-symbols-outlined shrink-0 text-[20px] text-tertiary transition-transform"
+              [class.rotate-180]="showRemindersPanel()"
+              aria-hidden="true"
+            >
+              expand_more
+            </span>
+          </button>
+
+          @if (showRemindersPanel()) {
+            @let rem = reminderDraft();
+            <div class="flex flex-col gap-3 border-t border-outline-variant/60 pt-3">
+              <label class="flex cursor-pointer items-center justify-between rounded-sm border border-outline-variant bg-surface-container-low px-3 py-2.5">
+                <span class="font-headline text-[13px] font-bold text-on-surface">
+                  {{ i18n.t('stats.remindersEnabled') }}
+                </span>
+                <input
+                  type="checkbox"
+                  [checked]="rem.enabled"
+                  (change)="toggleReminderFlag('enabled', $event)"
+                  class="h-5 w-5 accent-emerald-400"
+                />
+              </label>
+
+              <div class="flex flex-col gap-2" [class.opacity-50]="!rem.enabled">
+                <label class="flex cursor-pointer items-center justify-between rounded-sm border border-outline-variant/70 bg-surface-container-low/80 px-3 py-2">
+                  <span class="font-body text-[12px] font-bold text-on-surface">
+                    {{ i18n.t('stats.remindersWorkout') }}
+                  </span>
+                  <input
+                    type="checkbox"
+                    [checked]="rem.workoutReminderEnabled"
+                    (change)="toggleReminderFlag('workoutReminderEnabled', $event)"
+                    class="h-4 w-4 accent-cyan-400"
+                  />
+                </label>
+
+                <div class="flex flex-wrap gap-1.5 px-1">
+                  @for (wd of weekdayOrder; track wd) {
+                    @let activeDay = rem.trainingWeekdays.includes(wd);
+                    <button
+                      type="button"
+                      (click)="toggleReminderWeekday(wd)"
+                      class="spring-interact min-h-9 rounded-sm border px-2.5 font-mono text-[10px] font-bold uppercase"
+                      [class]="
+                        activeDay
+                          ? 'border-tertiary bg-tertiary-container/60 text-tertiary'
+                          : 'border-outline-variant bg-surface-container-low text-on-surface-variant'
+                      "
+                    >
+                      {{ weekdayShort(wd) }}
+                    </button>
+                  }
+                </div>
+
+                <div class="flex items-center justify-between rounded-sm border border-outline-variant/70 bg-surface-container-low/80 px-3 py-2">
+                  <span class="font-mono text-[11px] font-semibold text-on-surface-variant uppercase">
+                    {{ i18n.t('stats.remindersTime') }}
+                  </span>
+                  <input
+                    type="time"
+                    [value]="formatReminderTime(rem.workoutReminderHour, rem.workoutReminderMinute)"
+                    (change)="updateReminderTime($event)"
+                    class="rounded-sm border border-outline-variant bg-surface-container px-2 py-1 font-mono text-[12px] text-on-surface outline-none focus:border-primary"
+                  />
+                </div>
+
+                <label class="flex cursor-pointer items-center justify-between rounded-sm border border-outline-variant/70 bg-surface-container-low/80 px-3 py-2">
+                  <span class="font-body text-[12px] font-bold text-on-surface">
+                    {{ i18n.t('stats.remindersStreak') }} ({{ rem.streakReminderHour }}:00)
+                  </span>
+                  <input
+                    type="checkbox"
+                    [checked]="rem.streakReminderEnabled"
+                    (change)="toggleReminderFlag('streakReminderEnabled', $event)"
+                    class="h-4 w-4 accent-amber-400"
+                  />
+                </label>
+
+                <label class="flex cursor-pointer items-center justify-between rounded-sm border border-outline-variant/70 bg-surface-container-low/80 px-3 py-2">
+                  <span class="font-body text-[12px] font-bold text-on-surface">
+                    {{ i18n.t('stats.remindersMissed') }} ({{ rem.missedWorkoutHour }}:00)
+                  </span>
+                  <input
+                    type="checkbox"
+                    [checked]="rem.missedWorkoutReminderEnabled"
+                    (change)="toggleReminderFlag('missedWorkoutReminderEnabled', $event)"
+                    class="h-4 w-4 accent-cyan-400"
+                  />
+                </label>
+
+                <p class="px-1 font-mono text-[10px] text-on-surface-variant">
+                  {{ i18n.t('stats.remindersAntiSpam') }}
+                </p>
+              </div>
+
+              <button
+                type="button"
+                (click)="saveReminders()"
+                class="spring-interact min-h-12 w-full rounded-sm bg-tertiary px-4 font-label text-[12px] font-bold tracking-wider text-on-tertiary uppercase"
+              >
+                {{ i18n.t('stats.saveReminders') }}
+              </button>
+            </div>
+          }
+        </article>
+
         <!-- 2. Custom Workout Categories & Unique Colors Manager -->
         <article
           class="flex w-full flex-col gap-3 rounded-md border border-outline-variant/80 border-t-secondary/60 bg-surface-container/80 p-4 shadow-[0_12px_32px_rgba(0,0,0,0.55)] backdrop-blur-md"
@@ -864,6 +990,7 @@ export class StatsComponent implements OnInit {
   protected readonly workoutService = inject(WorkoutService);
   protected readonly historyService = inject(HistoryService);
   protected readonly userPreferences = inject(UserPreferencesService);
+  protected readonly reminderService = inject(ReminderService);
   protected readonly aiCoach = inject(AiCoachService);
   protected readonly i18n = inject(I18nService);
   private readonly router = inject(Router);
@@ -881,6 +1008,10 @@ export class StatsComponent implements OnInit {
   protected readonly selectedWeekday = signal<Weekday>(6);
   protected readonly coachDraft = signal<CoachContextPreferences>(
     this.userPreferences.coachContext()
+  );
+  protected readonly showRemindersPanel = signal(false);
+  protected readonly reminderDraft = signal<ReminderPreferences>(
+    this.userPreferences.reminderPreferences()
   );
   protected readonly selectedGymDayPref = computed<GymDayPreference | undefined>(() =>
     this.coachDraft().days.find((d) => d.weekday === this.selectedWeekday())
@@ -1015,6 +1146,60 @@ export class StatsComponent implements OnInit {
   protected async resetCoachHabits(): Promise<void> {
     await this.userPreferences.resetLearnedPatterns();
     this.coachDraft.set(this.userPreferences.coachContext());
+  }
+
+  protected toggleRemindersPanel(): void {
+    const nextOpen = !this.showRemindersPanel();
+    if (nextOpen) {
+      this.reminderDraft.set(this.userPreferences.reminderPreferences());
+    }
+    this.showRemindersPanel.set(nextOpen);
+  }
+
+  protected toggleReminderFlag(
+    field:
+      | 'enabled'
+      | 'workoutReminderEnabled'
+      | 'streakReminderEnabled'
+      | 'missedWorkoutReminderEnabled',
+    event: Event
+  ): void {
+    const checked = (event.target as HTMLInputElement).checked;
+    this.reminderDraft.update((d) => ({ ...d, [field]: checked }));
+  }
+
+  protected toggleReminderWeekday(weekday: Weekday): void {
+    this.reminderDraft.update((d) => {
+      const exists = d.trainingWeekdays.includes(weekday);
+      const next = exists
+        ? d.trainingWeekdays.filter((w) => w !== weekday)
+        : [...d.trainingWeekdays, weekday];
+      return { ...d, trainingWeekdays: next.length > 0 ? next : [weekday] };
+    });
+  }
+
+  protected formatReminderTime(hour: number, minute: number): string {
+    return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+  }
+
+  protected updateReminderTime(event: Event): void {
+    const value = (event.target as HTMLInputElement).value;
+    const [hStr, mStr] = value.split(':');
+    const h = Number.parseInt(hStr, 10);
+    const m = Number.parseInt(mStr, 10);
+    if (Number.isFinite(h) && h >= 0 && h <= 23 && Number.isFinite(m) && m >= 0 && m <= 59) {
+      this.reminderDraft.update((d) => ({
+        ...d,
+        workoutReminderHour: h,
+        workoutReminderMinute: m,
+      }));
+    }
+  }
+
+  protected async saveReminders(): Promise<void> {
+    await this.userPreferences.saveReminderPreferences(this.reminderDraft());
+    await this.reminderService.syncNativeReminders();
+    this.importSuccessMessage.set(this.i18n.t('stats.remindersSaved'));
   }
 
   protected crowdLabel(level: CrowdLevel): string {

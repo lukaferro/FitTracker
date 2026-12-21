@@ -3,6 +3,7 @@ import {
   Component,
   computed,
   DestroyRef,
+  effect,
   inject,
   OnInit,
   signal,
@@ -23,6 +24,7 @@ import {
   WorkoutWithExercises,
 } from '../../core/models';
 import { AiCoachService } from '../../core/services/ai-coach.service';
+import { ReminderService } from '../../core/services/reminder.service';
 import { TimerService } from '../../core/services/timer.service';
 import { UserPreferencesService } from '../../core/services/user-preferences.service';
 import { WorkoutService } from '../../core/services/workout.service';
@@ -172,29 +174,31 @@ interface SessionPersonalRecord {
         } @else if (workout(); as w) {
           <div class="flex flex-col gap-4">
             @for (ex of orderedExercises(); track ex.id; let idx = $index; let last = $last) {
-              <app-exercise-card
-                [exercise]="ex"
-                [waveIndex]="idx + 1"
-                [sets]="setsByExercise().get(ex.id) ?? []"
-                [history]="getActiveHistoryForExercise(ex)"
-                [selectedVariant]="selectedVariantByExercise().get(ex.id) ?? null"
-                [availableVariants]="getAvailableVariantsForExercise(ex)"
-                [sessionNote]="exerciseNotesByExercise().get(ex.id) ?? ''"
-                [canMoveUp]="idx > 0"
-                [canMoveDown]="!last"
-                [completionPulse]="completionPulseByExercise().get(ex.id) ?? 0"
-                (fieldChanged)="onSetFieldChanged(ex.id, $event)"
-                (setToggled)="onSetToggled(ex, $event)"
-                (warmupToggled)="onWarmupToggled(ex.id, $event)"
-                (setAdded)="onAddSet(ex.id)"
-                (lastSetRemoved)="onRemoveLastSet(ex.id)"
-                (variantSelected)="onVariantSelected(ex, $event)"
-                (adHocVariantAdded)="onAdHocVariantAdded(ex, $event)"
-                (sessionNoteChanged)="onExerciseNoteChanged(ex.id, $event)"
-                (moveUp)="moveExercise(ex.id, -1)"
-                (moveDown)="moveExercise(ex.id, 1)"
-                (suggestionApplied)="onApplySuggestion(ex.id, $event)"
-              />
+              <div [attr.data-exercise-id]="ex.id" class="scroll-mt-24">
+                <app-exercise-card
+                  [exercise]="ex"
+                  [waveIndex]="idx + 1"
+                  [sets]="setsByExercise().get(ex.id) ?? []"
+                  [history]="getActiveHistoryForExercise(ex)"
+                  [selectedVariant]="selectedVariantByExercise().get(ex.id) ?? null"
+                  [availableVariants]="getAvailableVariantsForExercise(ex)"
+                  [sessionNote]="exerciseNotesByExercise().get(ex.id) ?? ''"
+                  [canMoveUp]="idx > 0"
+                  [canMoveDown]="!last"
+                  [completionPulse]="completionPulseByExercise().get(ex.id) ?? 0"
+                  (fieldChanged)="onSetFieldChanged(ex.id, $event)"
+                  (setToggled)="onSetToggled(ex, $event)"
+                  (warmupToggled)="onWarmupToggled(ex.id, $event)"
+                  (setAdded)="onAddSet(ex.id)"
+                  (lastSetRemoved)="onRemoveLastSet(ex.id)"
+                  (variantSelected)="onVariantSelected(ex, $event)"
+                  (adHocVariantAdded)="onAdHocVariantAdded(ex, $event)"
+                  (sessionNoteChanged)="onExerciseNoteChanged(ex.id, $event)"
+                  (moveUp)="moveExercise(ex.id, -1)"
+                  (moveDown)="moveExercise(ex.id, 1)"
+                  (suggestionApplied)="onApplySuggestion(ex.id, $event)"
+                />
+              </div>
             }
           </div>
         }
@@ -413,7 +417,34 @@ export class ActiveWorkoutComponent implements OnInit {
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
   protected readonly workoutService = inject(WorkoutService);
+  protected readonly reminderService = inject(ReminderService);
   protected readonly timerService = inject(TimerService);
+
+  constructor() {
+    effect(() => {
+      const loading = this.isLoading();
+      const loadedWorkout = this.workout();
+      const pendingExId = this.timerService.pendingFocusExerciseId();
+      const queryExId = this.route.snapshot.queryParamMap.get('focusExercise');
+      const targetId = pendingExId ?? queryExId;
+
+      if (loading || !loadedWorkout || !targetId) {
+        return;
+      }
+
+      if (typeof document !== 'undefined') {
+        setTimeout(() => {
+          const el = document.querySelector(`[data-exercise-id="${targetId}"]`);
+          if (el && typeof el.scrollIntoView === 'function') {
+            el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }
+        }, 120);
+      }
+      if (pendingExId) {
+        this.timerService.clearPendingFocusExerciseId();
+      }
+    });
+  }
   protected readonly userPreferences = inject(UserPreferencesService);
   protected readonly historyService = inject(HistoryService);
   protected readonly aiCoach = inject(AiCoachService);
@@ -971,7 +1002,8 @@ export class ActiveWorkoutComponent implements OnInit {
       this.timerService.start(
         exercise.rest_seconds,
         activeVariant ?? exercise.name,
-        this.workout()?.id ?? ''
+        this.workout()?.id ?? '',
+        exercise.id
       );
     }
 
@@ -1018,6 +1050,7 @@ export class ActiveWorkoutComponent implements OnInit {
         this.sessionNotes(),
         this.elapsedMinutes()
       );
+      void this.reminderService.syncNativeReminders();
       this.showFinishModal.set(false);
       await this.router.navigate(['/']);
     } finally {

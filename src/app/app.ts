@@ -11,6 +11,7 @@ import { Capacitor } from '@capacitor/core';
 import { StatusBar, Style } from '@capacitor/status-bar';
 import { AppUpdateService } from './core/services/app-update.service';
 import { AuthService } from './core/services/auth.service';
+import { ReminderService } from './core/services/reminder.service';
 import { TimerService } from './core/services/timer.service';
 import { UserPreferencesService } from './core/services/user-preferences.service';
 import { WorkoutService } from './core/services/workout.service';
@@ -29,6 +30,7 @@ export class App implements OnInit {
   private readonly authService = inject(AuthService);
   private readonly destroyRef = inject(DestroyRef);
   private readonly router = inject(Router);
+  private readonly reminderService = inject(ReminderService);
   private readonly timerService = inject(TimerService);
   private readonly userPreferences = inject(UserPreferencesService);
   private readonly workoutService = inject(WorkoutService);
@@ -41,9 +43,13 @@ export class App implements OnInit {
       const session = this.authService.session();
       if (session !== null && !this.prewarmed) {
         this.prewarmed = true;
-        void this.userPreferences.loadPreferences();
+        void this.userPreferences.loadPreferences().then(() => {
+          void this.reminderService.syncNativeReminders();
+        });
         void this.workoutService.loadWorkoutsAndHistory();
-        void this.historyService.loadHistory();
+        void this.historyService.loadHistory().then(() => {
+          void this.reminderService.syncNativeReminders();
+        });
         void this.timerService.requestNativePermissionsOnStartup();
       }
     });
@@ -60,8 +66,13 @@ export class App implements OnInit {
       }
 
       if (pendingWorkoutId) {
+        const focusExerciseId = this.timerService.pendingFocusExerciseId();
         this.timerService.clearPendingOpenWorkoutId();
-        void this.router.navigate(['/workout', pendingWorkoutId]);
+        void this.router.navigate(['/workout', pendingWorkoutId], {
+          queryParams: focusExerciseId
+            ? { focusExercise: focusExerciseId }
+            : undefined,
+        });
         return;
       }
 

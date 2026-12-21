@@ -3,8 +3,11 @@ import {
   CATEGORY_COLOR_PALETTE,
   CoachContextPreferences,
   createDefaultCoachContext,
+  createDefaultReminderPreferences,
   getDefaultSplitMeta,
+  ReminderPreferences,
   sanitizeCoachContext,
+  sanitizeReminderPreferences,
   SPLIT_META,
   Weekday,
   WorkoutCategory,
@@ -22,6 +25,7 @@ const PREFERENCES_ROW_ID = 'default';
 const CATEGORIES_STORAGE_KEY = 'fittracker_categories_v1';
 const ONBOARDING_STORAGE_KEY = 'fittracker_onboarding_completed_v1';
 export const COACH_CONTEXT_STORAGE_KEY = 'fittracker_coach_context_v1';
+export const REMINDERS_STORAGE_KEY = 'fittracker_reminders_v1';
 
 interface UserPreferencesRow {
   id: string;
@@ -30,6 +34,7 @@ interface UserPreferencesRow {
   custom_gear: unknown;
   onboarding_completed?: boolean;
   coach_context?: unknown;
+  reminder_preferences?: unknown;
   updated_at?: string;
 }
 
@@ -89,6 +94,9 @@ export class UserPreferencesService {
   readonly coachContext = signal<CoachContextPreferences>(
     this.readLocalCoachContext()
   );
+  readonly reminderPreferences = signal<ReminderPreferences>(
+    this.readLocalReminderPreferences()
+  );
   readonly hasLoadedPreferences = signal(false);
   readonly isSyncing = signal(false);
   readonly cloudSynced = signal(false);
@@ -147,6 +155,17 @@ export class UserPreferencesService {
           const sanitizedCoach = sanitizeCoachContext(row.coach_context);
           this.coachContext.set(sanitizedCoach);
           this.writeLocalCoachContext(sanitizedCoach);
+        }
+
+        if (
+          row.reminder_preferences !== undefined &&
+          row.reminder_preferences !== null
+        ) {
+          const sanitizedReminders = sanitizeReminderPreferences(
+            row.reminder_preferences
+          );
+          this.reminderPreferences.set(sanitizedReminders);
+          this.writeLocalReminderPreferences(sanitizedReminders);
         }
       }
 
@@ -222,6 +241,13 @@ export class UserPreferencesService {
       ...current,
       learnedWeekdayPatterns: [],
     });
+  }
+
+  async saveReminderPreferences(next: ReminderPreferences): Promise<void> {
+    const clean = sanitizeReminderPreferences(next);
+    this.reminderPreferences.set(clean);
+    this.writeLocalReminderPreferences(clean);
+    await this.upsertPreferencesRow({ reminder_preferences: clean });
   }
 
   async saveGearState(
@@ -395,6 +421,7 @@ export class UserPreferencesService {
         custom_gear: this.customGear(),
         onboarding_completed: this.onboardingCompleted(),
         coach_context: this.coachContext(),
+        reminder_preferences: this.reminderPreferences(),
         updated_at: new Date().toISOString(),
         ...partial,
       };
@@ -402,8 +429,18 @@ export class UserPreferencesService {
         .from('user_preferences')
         .upsert(payload, { onConflict: 'id' });
 
-      if (error && this.isMissingCoachContextColumnError(error)) {
-        const { coach_context: _c, ...legacyPayload } = payload;
+      if (
+        error &&
+        this.isMissingPreferenceColumnError(error, [
+          'coach_context',
+          'reminder_preferences',
+        ])
+      ) {
+        const {
+          coach_context: _c,
+          reminder_preferences: _r,
+          ...legacyPayload
+        } = payload;
         ({ error } = await this.supabase
           .from('user_preferences')
           .upsert(legacyPayload, { onConflict: 'id' }));
@@ -414,17 +451,46 @@ export class UserPreferencesService {
     }
   }
 
-  private isMissingCoachContextColumnError(error: unknown): boolean {
+  private isMissingPreferenceColumnError(
+    error: unknown,
+    columns: readonly string[]
+  ): boolean {
     if (!error || typeof error !== 'object') {
       return false;
     }
     const errObj = error as { code?: string; message?: string; details?: string };
     const code = errObj.code ?? '';
     const text = `${errObj.message ?? ''} ${errObj.details ?? ''}`.toLowerCase();
-    return (
-      (code === '42703' || code === 'PGRST204' || text.includes('column')) &&
-      text.includes('coach_context')
-    );
+    if (code !== '42703' && code !== 'PGRST204' && !text.includes('column')) {
+      return false;
+    }
+    return columns.some((c) => text.includes(c.toLowerCase()));
+  }
+
+  private readLocalReminderPreferences(): ReminderPreferences {
+    if (typeof localStorage === 'undefined') {
+      return createDefaultReminderPreferences();
+    }
+    try {
+      const raw = localStorage.getItem(REMINDERS_STORAGE_KEY);
+      if (!raw) {
+        return createDefaultReminderPreferences();
+      }
+      return sanitizeReminderPreferences(JSON.parse(raw));
+    } catch {
+      return createDefaultReminderPreferences();
+    }
+  }
+
+  private writeLocalReminderPreferences(prefs: ReminderPreferences): void {
+    if (typeof localStorage === 'undefined') {
+      return;
+    }
+    try {
+      localStorage.setItem(REMINDERS_STORAGE_KEY, JSON.stringify(prefs));
+    } catch {
+      // Ignore storage quota errors
+    }
   }
 
   private readLocalCoachContext(): CoachContextPreferences {
