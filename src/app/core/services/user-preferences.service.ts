@@ -1,8 +1,12 @@
 import { inject, Injectable, signal } from '@angular/core';
 import {
   CATEGORY_COLOR_PALETTE,
+  CoachContextPreferences,
+  createDefaultCoachContext,
   getDefaultSplitMeta,
+  sanitizeCoachContext,
   SPLIT_META,
+  Weekday,
   WorkoutCategory,
 } from '../models';
 import { AppLang, I18nService } from '../../features/shared/i18n.service';
@@ -17,6 +21,7 @@ import { SupabaseService } from './supabase.service';
 const PREFERENCES_ROW_ID = 'default';
 const CATEGORIES_STORAGE_KEY = 'fittracker_categories_v1';
 const ONBOARDING_STORAGE_KEY = 'fittracker_onboarding_completed_v1';
+export const COACH_CONTEXT_STORAGE_KEY = 'fittracker_coach_context_v1';
 
 interface UserPreferencesRow {
   id: string;
@@ -24,6 +29,7 @@ interface UserPreferencesRow {
   equipped_gear_ids: unknown;
   custom_gear: unknown;
   onboarding_completed?: boolean;
+  coach_context?: unknown;
   updated_at?: string;
 }
 
@@ -80,6 +86,9 @@ export class UserPreferencesService {
   readonly onboardingCompleted = signal<boolean>(
     this.readLocalOnboardingFlag()
   );
+  readonly coachContext = signal<CoachContextPreferences>(
+    this.readLocalCoachContext()
+  );
   readonly hasLoadedPreferences = signal(false);
   readonly isSyncing = signal(false);
   readonly cloudSynced = signal(false);
@@ -133,6 +142,12 @@ export class UserPreferencesService {
           this.onboardingCompleted.set(row.onboarding_completed);
           this.writeLocalOnboardingFlag(row.onboarding_completed);
         }
+
+        if (row.coach_context !== undefined && row.coach_context !== null) {
+          const sanitizedCoach = sanitizeCoachContext(row.coach_context);
+          this.coachContext.set(sanitizedCoach);
+          this.writeLocalCoachContext(sanitizedCoach);
+        }
       }
 
       if (!catsRes.error && Array.isArray(catsRes.data)) {
@@ -161,6 +176,52 @@ export class UserPreferencesService {
   async saveLanguage(lang: AppLang): Promise<void> {
     this.i18n.setLang(lang);
     await this.upsertPreferencesRow({ language: lang });
+  }
+
+  async saveCoachContext(next: CoachContextPreferences): Promise<void> {
+    const clean = sanitizeCoachContext(next);
+    this.coachContext.set(clean);
+    this.writeLocalCoachContext(clean);
+    await this.upsertPreferencesRow({ coach_context: clean });
+  }
+
+  async recordSplitChoice(
+    splitType: string,
+    date: Date = new Date()
+  ): Promise<void> {
+    const normalized = splitType.trim().toUpperCase();
+    if (!normalized) {
+      return;
+    }
+    const weekday = date.getDay() as Weekday;
+    const current = this.coachContext();
+    const existing = current.learnedWeekdayPatterns.find(
+      (p) => p.splitType.toUpperCase() === normalized && p.weekday === weekday
+    );
+    const nowIso = date.toISOString();
+    const nextPatterns = existing
+      ? current.learnedWeekdayPatterns.map((p) =>
+          p.splitType.toUpperCase() === normalized && p.weekday === weekday
+            ? { ...p, count: p.count + 1, lastChosenAt: nowIso }
+            : p
+        )
+      : [
+          ...current.learnedWeekdayPatterns,
+          { splitType: normalized, weekday, count: 1, lastChosenAt: nowIso },
+        ];
+
+    await this.saveCoachContext({
+      ...current,
+      learnedWeekdayPatterns: nextPatterns,
+    });
+  }
+
+  async resetLearnedPatterns(): Promise<void> {
+    const current = this.coachContext();
+    await this.saveCoachContext({
+      ...current,
+      learnedWeekdayPatterns: [],
+    });
   }
 
   async saveGearState(
@@ -327,21 +388,68 @@ export class UserPreferencesService {
     partial: Partial<UserPreferencesRow>
   ): Promise<void> {
     try {
-      const payload = {
+      const payload: Record<string, unknown> = {
         id: PREFERENCES_ROW_ID,
         language: this.i18n.lang(),
         equipped_gear_ids: this.equippedGearIds(),
         custom_gear: this.customGear(),
         onboarding_completed: this.onboardingCompleted(),
+        coach_context: this.coachContext(),
         updated_at: new Date().toISOString(),
         ...partial,
       };
-      const { error } = await this.supabase
+      let { error } = await this.supabase
         .from('user_preferences')
         .upsert(payload, { onConflict: 'id' });
+
+      if (error && this.isMissingCoachContextColumnError(error)) {
+        const { coach_context: _c, ...legacyPayload } = payload;
+        ({ error } = await this.supabase
+          .from('user_preferences')
+          .upsert(legacyPayload, { onConflict: 'id' }));
+      }
       this.cloudSynced.set(!error);
     } catch {
       this.cloudSynced.set(false);
+    }
+  }
+
+  private isMissingCoachContextColumnError(error: unknown): boolean {
+    if (!error || typeof error !== 'object') {
+      return false;
+    }
+    const errObj = error as { code?: string; message?: string; details?: string };
+    const code = errObj.code ?? '';
+    const text = `${errObj.message ?? ''} ${errObj.details ?? ''}`.toLowerCase();
+    return (
+      (code === '42703' || code === 'PGRST204' || text.includes('column')) &&
+      text.includes('coach_context')
+    );
+  }
+
+  private readLocalCoachContext(): CoachContextPreferences {
+    if (typeof localStorage === 'undefined') {
+      return createDefaultCoachContext();
+    }
+    try {
+      const raw = localStorage.getItem(COACH_CONTEXT_STORAGE_KEY);
+      if (!raw) {
+        return createDefaultCoachContext();
+      }
+      return sanitizeCoachContext(JSON.parse(raw));
+    } catch {
+      return createDefaultCoachContext();
+    }
+  }
+
+  private writeLocalCoachContext(context: CoachContextPreferences): void {
+    if (typeof localStorage === 'undefined') {
+      return;
+    }
+    try {
+      localStorage.setItem(COACH_CONTEXT_STORAGE_KEY, JSON.stringify(context));
+    } catch {
+      // Ignore storage quota errors
     }
   }
 

@@ -39,6 +39,25 @@ interface AiCoachRequestBody {
     lastWorkoutName?: string | null;
     lastSessionVolumeKg?: number | null;
   };
+  gymContext?: {
+    gymName?: string;
+    todayWeekday?: number;
+    crowdLevel?: 'low' | 'medium' | 'high';
+    busyEquipmentNotes?: string;
+    dayRecommendation?: {
+      recommendedWorkoutName?: string;
+      baseRotationWorkoutName?: string;
+      isReorderSuggested?: boolean;
+      reasonsIt?: string[];
+      reasonsEn?: string[];
+    } | null;
+    exerciseReorderInsights?: Array<{
+      exerciseName: string;
+      planOrder: number;
+      avgActualOrder: number;
+      timesMoved: number;
+    }>;
+  };
 }
 
 interface ParsedWorkoutExerciseOutput {
@@ -286,16 +305,46 @@ function buildTacticalPrompt(
     .join(', ');
 
   const summary = body.recentSessionSummary ?? {};
+  const gymCtx = body.gymContext;
+  const dayRec = gymCtx?.dayRecommendation;
+  const reorderSummary = (gymCtx?.exerciseReorderInsights ?? [])
+    .slice(0, 2)
+    .map(
+      (r) =>
+        `${r.exerciseName} (plan #${r.planOrder} -> actual #${r.avgActualOrder}, ${r.timesMoved}x)`
+    )
+    .join('; ');
 
-  return [
+  const lines = [
     'You are Aegis Arcade Tactical Coach, a concise cyber-arcade strength & hypertrophy coach.',
     `Write in ${lang === 'en' ? 'English' : 'Italian'}. Max 3 crisp sentences, tactical terminal tone, no markdown bullets or hashtags.`,
+    'Never instruct automatic plan changes; frame any day swap, deload, or reorder strictly as a suggestion awaiting user confirmation.',
     `7d volume: ${vt.current7dVolumeKg ?? 0}kg (delta vs prev week: ${vt.deltaPercent ?? 'n/a'}%), avg session: ${vt.avgSessionVolumeKg ?? 0}kg.`,
     `Recent sessions: total=${summary.totalSessions ?? 0}, last7d=${summary.sessionsLast7Days ?? 0}, lastWorkout=${summary.lastWorkoutName ?? 'none'} (${summary.lastSessionVolumeKg ?? 0}kg).`,
     `Top muscles: ${muscles || 'none'}.`,
     `Double progression targets ready: ${targets || 'none'}.`,
     `Stalled exercises: ${stalls || 'none'}.`,
-  ].join('\n');
+  ];
+
+  if (gymCtx) {
+    lines.push(
+      `Gym context: name=${gymCtx.gymName ?? 'FitActive'}, crowdToday=${gymCtx.crowdLevel ?? 'unknown'}, notes=${gymCtx.busyEquipmentNotes || 'none'}.`
+    );
+  }
+  if (dayRec?.isReorderSuggested) {
+    const reason =
+      lang === 'en'
+        ? dayRec.reasonsEn?.[0] ?? ''
+        : dayRec.reasonsIt?.[0] ?? '';
+    lines.push(
+      `Suggested day swap: ${dayRec.recommendedWorkoutName ?? ''} instead of ${dayRec.baseRotationWorkoutName ?? ''} (${reason}).`
+    );
+  }
+  if (reorderSummary) {
+    lines.push(`Frequently reordered exercises in gym: ${reorderSummary}.`);
+  }
+
+  return lines.join('\n');
 }
 
 function buildWorkoutParserPrompt(

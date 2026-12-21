@@ -1,8 +1,14 @@
 import { inject, Injectable, signal } from '@angular/core';
 import {
+  buildActionableCoachSuggestions,
   buildVariantKey,
+  CoachActionSuggestion,
+  DayRecommendation,
+  detectExerciseReorderPatterns,
   evaluateDoubleProgression,
   Exercise,
+  ExerciseReorderInsight,
+  recommendWorkoutForDay,
   WorkoutWithExercises,
 } from '../models';
 import {
@@ -12,6 +18,7 @@ import {
 } from '../../features/history/history.service';
 import { AppLang, I18nService } from '../../features/shared/i18n.service';
 import { SupabaseService } from './supabase.service';
+import { UserPreferencesService } from './user-preferences.service';
 import { WorkoutService } from './workout.service';
 
 export interface DoubleProgressionTarget {
@@ -53,6 +60,9 @@ export interface TacticalBriefing {
   stalledExercises: StalledExerciseAlert[];
   volumeTrend: VolumeTrendSummary;
   readinessPct: number;
+  dayRecommendation: DayRecommendation | null;
+  exerciseReorderInsights: ExerciseReorderInsight[];
+  actionSuggestions: CoachActionSuggestion[];
 }
 
 export interface PostWorkoutDebriefInput {
@@ -77,11 +87,22 @@ export class AiCoachService {
   private readonly supabase = inject(SupabaseService).client;
   private readonly workoutService = inject(WorkoutService);
   private readonly historyService = inject(HistoryService);
+  private readonly userPreferences = inject(UserPreferencesService);
   private readonly i18n = inject(I18nService);
 
   readonly isEnhancing = signal(false);
   readonly enhancedBriefing = signal<TacticalBriefing | null>(null);
   readonly lastError = signal<string | null>(null);
+
+  getTodayRecommendation(now: Date = new Date()): DayRecommendation | null {
+    return recommendWorkoutForDay({
+      workouts: this.workoutService.workouts(),
+      baseRotationWorkoutId: this.workoutService.recommendedWorkoutId(),
+      sessions: this.historyService.sessions(),
+      coachContext: this.userPreferences.coachContext(),
+      now,
+    });
+  }
 
   detectDoubleProgressionTargets(
     sessions: readonly CompletedSessionDetail[],
@@ -281,6 +302,23 @@ export class AiCoachService {
     const volumeTrend = this.computeVolumeTrend(sessions);
     const readinessPct = Math.min(98, 76 + Math.min(22, sessionsLast7Days * 6));
     const isEn = lang === 'en';
+    const dayRecommendation = recommendWorkoutForDay({
+      workouts,
+      baseRotationWorkoutId: this.workoutService.recommendedWorkoutId(),
+      sessions,
+      coachContext: this.userPreferences.coachContext(),
+    });
+    const exerciseReorderInsights = detectExerciseReorderPatterns(
+      sessions,
+      workouts
+    );
+    const actionSuggestions = buildActionableCoachSuggestions({
+      dayRecommendation,
+      doubleProgressionTargets,
+      stalledExercises,
+      exerciseReorderInsights,
+      workouts,
+    });
 
     if (sessions.length === 0) {
       return {
@@ -303,10 +341,21 @@ export class AiCoachService {
         stalledExercises: [],
         volumeTrend,
         readinessPct,
+        dayRecommendation,
+        exerciseReorderInsights,
+        actionSuggestions,
       };
     }
 
     const tips: string[] = [];
+
+    if (dayRecommendation?.isReorderSuggested) {
+      tips.push(
+        isEn
+          ? `Day swap proposal: "${dayRecommendation.recommendedWorkoutName}" today instead of "${dayRecommendation.baseRotationWorkoutName}". ${dayRecommendation.reasonsEn[0] ?? ''}`
+          : `Proposta riordino: "${dayRecommendation.recommendedWorkoutName}" oggi al posto di "${dayRecommendation.baseRotationWorkoutName}". ${dayRecommendation.reasonsIt[0] ?? ''}`
+      );
+    }
 
     if (doubleProgressionTargets.length > 0) {
       const first = doubleProgressionTargets[0];
@@ -376,6 +425,9 @@ export class AiCoachService {
       stalledExercises,
       volumeTrend,
       readinessPct,
+      dayRecommendation,
+      exerciseReorderInsights,
+      actionSuggestions,
     };
   }
 
@@ -475,6 +527,9 @@ export class AiCoachService {
 
     try {
       const latestSession = sessions[0];
+      const coachCtx = this.userPreferences.coachContext();
+      const todayWd = new Date().getDay();
+      const todayPref = coachCtx.days.find((d) => d.weekday === todayWd);
       const { data, error } = await this.supabase.functions.invoke<{
         briefing?: string;
       }>('ai-coach', {
@@ -488,6 +543,14 @@ export class AiCoachService {
             sessionsLast7Days,
             lastWorkoutName: latestSession?.workoutName ?? null,
             lastSessionVolumeKg: latestSession?.totalVolumeKg ?? null,
+          },
+          gymContext: {
+            gymName: coachCtx.gymName,
+            todayWeekday: todayWd,
+            crowdLevel: todayPref?.crowdLevel ?? 'high',
+            busyEquipmentNotes: coachCtx.busyEquipmentNotes,
+            dayRecommendation: localBriefing.dayRecommendation,
+            exerciseReorderInsights: localBriefing.exerciseReorderInsights,
           },
         },
       });

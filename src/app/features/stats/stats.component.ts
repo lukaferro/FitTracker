@@ -6,10 +6,15 @@ import {
   OnInit,
   signal,
 } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import {
   CATEGORY_COLOR_PALETTE,
+  CoachContextPreferences,
+  CrowdLevel,
   formatRestTime,
+  GymDayPreference,
+  Weekday,
+  WEEKDAY_ORDER,
   Workout,
   WorkoutCategory,
 } from '../../core/models';
@@ -169,6 +174,90 @@ import { computePlayerRpgProfile } from '../shared/rpg-stats.util';
                 }
               </div>
 
+              <!-- Today's Day Recommendation (#14) -->
+              @if (activeBriefing.dayRecommendation; as rec) {
+                <div
+                  class="flex flex-col gap-2 rounded-sm border p-2.5"
+                  [class]="
+                    rec.isReorderSuggested
+                      ? 'border-primary/60 bg-primary-container/25'
+                      : 'border-outline-variant/70 bg-surface-container-low/75'
+                  "
+                >
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="font-mono text-[10px] font-bold tracking-wider text-primary uppercase">
+                      {{ i18n.t('stats.dayRecTitle') }}
+                    </span>
+                    <span class="font-mono text-[10px] text-on-surface-variant uppercase">
+                      {{ crowdLabel(rec.crowdLevelToday) }}
+                    </span>
+                  </div>
+                  <p class="font-headline text-[14px] font-bold text-on-surface">
+                    {{ rec.recommendedWorkoutName }}
+                  </p>
+                  <p class="font-body text-[12px] text-on-surface-variant">
+                    {{
+                      i18n.lang() === 'en'
+                        ? rec.reasonsEn.join(' ')
+                        : rec.reasonsIt.join(' ')
+                    }}
+                  </p>
+                  <button
+                    type="button"
+                    (click)="startRecommendedWorkout(rec.recommendedWorkoutId, rec.recommendedSplitType)"
+                    class="spring-interact mt-0.5 min-h-10 w-full rounded-sm border border-primary/60 bg-primary-container px-3 font-mono text-[11px] font-bold text-primary uppercase hover:bg-primary hover:text-on-primary"
+                  >
+                    {{ i18n.t('stats.dayRecUseToday') }}
+                  </button>
+                </div>
+              }
+
+              <!-- Actionable Coach Suggestions (Deload / Variant Swap / Reorder #13) -->
+              @if (activeBriefing.actionSuggestions.length > 0) {
+                <div class="flex flex-col gap-1.5 rounded-sm border border-outline-variant/70 bg-surface-container-low/80 p-2.5">
+                  <span class="font-mono text-[11px] font-bold text-accent-magenta uppercase">
+                    {{ i18n.t('stats.coachActionsTitle') }} ({{ activeBriefing.actionSuggestions.length }})
+                  </span>
+                  @for (act of activeBriefing.actionSuggestions; track act.id) {
+                    <div class="flex items-start gap-2 rounded-sm border border-outline-variant/60 bg-surface-container/70 px-2.5 py-2">
+                      <span
+                        class="material-symbols-outlined mt-0.5 shrink-0 text-[16px]"
+                        [class]="
+                          act.kind === 'deload'
+                            ? 'text-secondary'
+                            : act.kind === 'variant_swap'
+                              ? 'text-accent-magenta'
+                              : act.kind === 'exercise_reorder'
+                                ? 'text-primary'
+                                : 'text-tertiary'
+                        "
+                        aria-hidden="true"
+                      >
+                        {{
+                          act.kind === 'deload'
+                            ? 'trending_down'
+                            : act.kind === 'variant_swap'
+                              ? 'swap_horiz'
+                              : act.kind === 'exercise_reorder'
+                                ? 'low_priority'
+                                : act.kind === 'day_swap'
+                                  ? 'calendar_today'
+                                  : 'trending_up'
+                        }}
+                      </span>
+                      <div class="min-w-0 flex-1">
+                        <p class="font-headline text-[13px] font-bold text-on-surface">
+                          {{ i18n.lang() === 'en' ? act.titleEn : act.titleIt }}
+                        </p>
+                        <p class="font-body text-[11px] text-on-surface-variant">
+                          {{ i18n.lang() === 'en' ? act.detailEn : act.detailIt }}
+                        </p>
+                      </div>
+                    </div>
+                  }
+                </div>
+              }
+
               <!-- Stalled Exercises Warning -->
               @if (activeBriefing.stalledExercises.length > 0) {
                 <div class="flex flex-col gap-1.5 rounded-sm border border-secondary/50 bg-secondary-container/30 p-2.5">
@@ -214,6 +303,237 @@ import { computePlayerRpgProfile } from '../shared/rpg-stats.util';
             </div>
           </article>
         }
+
+        <!-- 1b. Collapsible Gym & Crowd Profile Card (#14) -->
+        <article
+          class="flex w-full flex-col gap-3 rounded-md border border-outline-variant/80 border-t-primary/60 bg-surface-container/80 p-4 shadow-[0_12px_32px_rgba(0,0,0,0.55)] backdrop-blur-md"
+        >
+          <button
+            type="button"
+            (click)="toggleGymProfile()"
+            class="spring-interact flex w-full items-center justify-between gap-2 text-left"
+          >
+            <div class="min-w-0">
+              <h2 class="font-label text-[12px] text-primary uppercase">
+                {{ i18n.t('stats.gymProfileTitle') }}
+              </h2>
+              <p class="mt-0.5 font-body text-[12px] text-on-surface-variant">
+                {{ i18n.t('stats.gymProfileDesc') }}
+              </p>
+            </div>
+            <span
+              class="material-symbols-outlined shrink-0 text-[20px] text-primary transition-transform"
+              [class.rotate-180]="showGymProfile()"
+              aria-hidden="true"
+            >
+              expand_more
+            </span>
+          </button>
+
+          @if (showGymProfile()) {
+            @let draft = coachDraft();
+            @let selectedDay = selectedGymDayPref();
+            <div class="flex flex-col gap-3 border-t border-outline-variant/60 pt-3">
+              <label class="flex flex-col gap-1">
+                <span class="font-mono text-[10px] font-semibold text-on-surface-variant uppercase">
+                  {{ i18n.t('stats.gymNameLabel') }}
+                </span>
+                <input
+                  type="text"
+                  [value]="draft.gymName"
+                  (input)="updateGymName($event)"
+                  class="min-h-11 rounded-sm border border-outline-variant bg-surface-container-low px-3 font-body text-[13px] font-bold text-on-surface outline-none focus:border-primary"
+                />
+              </label>
+
+              <label class="flex flex-col gap-1">
+                <span class="font-mono text-[10px] font-semibold text-on-surface-variant uppercase">
+                  {{ i18n.t('stats.busyNotesLabel') }}
+                </span>
+                <textarea
+                  rows="2"
+                  [value]="draft.busyEquipmentNotes"
+                  (input)="updateBusyNotes($event)"
+                  [placeholder]="i18n.t('stats.busyNotesPlaceholder')"
+                  class="w-full rounded-sm border border-outline-variant bg-surface-container-low p-2.5 font-body text-[12px] text-on-surface placeholder-outline outline-none focus:border-primary"
+                ></textarea>
+              </label>
+
+              <div class="flex flex-col gap-1.5">
+                <span class="font-mono text-[10px] font-semibold text-on-surface-variant uppercase">
+                  {{ i18n.t('stats.recoveryHoursLabel') }}
+                </span>
+                <div class="grid grid-cols-4 gap-1.5">
+                  @for (hours of recoveryHourOptions; track hours) {
+                    <button
+                      type="button"
+                      (click)="setRecoveryHours(hours)"
+                      class="spring-interact min-h-10 rounded-sm border font-mono text-[11px] font-bold"
+                      [class]="
+                        draft.minRecoveryHoursSameSplit === hours
+                          ? 'border-primary bg-primary-container text-primary'
+                          : 'border-outline-variant bg-surface-container-low text-on-surface-variant'
+                      "
+                    >
+                      {{ hours }}h
+                    </button>
+                  }
+                </div>
+              </div>
+
+              <!-- 7-Day Crowd & Preferred Split Editor -->
+              <div class="flex flex-col gap-2">
+                <span class="font-mono text-[10px] font-semibold text-on-surface-variant uppercase">
+                  {{ i18n.t('stats.weeklyCrowdTitle') }}
+                </span>
+                <div class="grid grid-cols-7 gap-1">
+                  @for (wd of weekdayOrder; track wd) {
+                    @let dPref = getDraftDay(wd);
+                    <button
+                      type="button"
+                      (click)="selectedWeekday.set(wd)"
+                      class="spring-interact flex min-h-11 flex-col items-center justify-center rounded-sm border px-1 font-mono text-[10px] font-bold uppercase"
+                      [class]="
+                        selectedWeekday() === wd
+                          ? 'border-primary bg-primary-container text-primary'
+                          : 'border-outline-variant bg-surface-container-low text-on-surface-variant'
+                      "
+                    >
+                      <span>{{ weekdayShort(wd) }}</span>
+                      <span
+                        class="mt-0.5 h-1.5 w-1.5 rounded-full"
+                        [class]="
+                          !dPref.canTrain
+                            ? 'bg-outline'
+                            : dPref.crowdLevel === 'low'
+                              ? 'bg-tertiary'
+                              : dPref.crowdLevel === 'medium'
+                                ? 'bg-secondary'
+                                : 'bg-error'
+                        "
+                      ></span>
+                    </button>
+                  }
+                </div>
+
+                @if (selectedDay) {
+                  <div class="flex flex-col gap-2.5 rounded-sm border border-outline-variant/80 bg-surface-container-low/90 p-3">
+                    <div class="flex items-center justify-between gap-2">
+                      <span class="font-headline text-[14px] font-bold text-on-surface">
+                        {{ weekdayFull(selectedDay.weekday) }}
+                      </span>
+                      <button
+                        type="button"
+                        (click)="toggleDayCanTrain(selectedDay.weekday)"
+                        class="spring-interact min-h-9 rounded-sm border px-2.5 font-mono text-[10px] font-bold uppercase"
+                        [class]="
+                          selectedDay.canTrain
+                            ? 'border-tertiary/60 bg-tertiary-container/50 text-tertiary'
+                            : 'border-outline-variant bg-surface-container text-on-surface-variant'
+                        "
+                      >
+                        {{
+                          selectedDay.canTrain
+                            ? i18n.t('stats.trainDayOn')
+                            : i18n.t('stats.trainDayOff')
+                        }}
+                      </button>
+                    </div>
+
+                    <div class="grid grid-cols-3 gap-1.5">
+                      @for (lvl of crowdLevels; track lvl) {
+                        <button
+                          type="button"
+                          (click)="setDayCrowd(selectedDay.weekday, lvl)"
+                          class="spring-interact min-h-10 rounded-sm border font-mono text-[10px] font-bold uppercase"
+                          [class]="
+                            selectedDay.crowdLevel === lvl
+                              ? lvl === 'low'
+                                ? 'border-tertiary bg-tertiary-container/60 text-tertiary'
+                                : lvl === 'medium'
+                                  ? 'border-secondary bg-secondary-container/60 text-secondary'
+                                  : 'border-error bg-on-error/60 text-error'
+                              : 'border-outline-variant bg-surface-container text-on-surface-variant'
+                          "
+                        >
+                          {{ crowdLabel(lvl) }}
+                        </button>
+                      }
+                    </div>
+
+                    <div class="flex flex-col gap-1">
+                      <span class="font-mono text-[10px] font-semibold text-on-surface-variant uppercase">
+                        {{ i18n.t('stats.preferredSplitLabel') }}
+                      </span>
+                      <div class="flex flex-wrap gap-1.5">
+                        <button
+                          type="button"
+                          (click)="clearDayPreferredSplits(selectedDay.weekday)"
+                          class="spring-interact min-h-9 rounded-sm border px-2.5 font-mono text-[10px] font-bold uppercase"
+                          [class]="
+                            selectedDay.preferredSplitTypes.length === 0
+                              ? 'border-primary bg-primary-container text-primary'
+                              : 'border-outline-variant bg-surface-container text-on-surface-variant'
+                          "
+                        >
+                          {{ i18n.t('stats.autoSplit') }}
+                        </button>
+                        @for (cat of userPreferences.categories(); track cat.id) {
+                          @let picked = isDaySplitPreferred(selectedDay, cat.id);
+                          <button
+                            type="button"
+                            (click)="toggleDayPreferredSplit(selectedDay.weekday, cat.id)"
+                            class="spring-interact min-h-9 rounded-sm border px-2.5 font-mono text-[10px] font-bold uppercase"
+                            [style.border-color]="picked ? cat.colorHex : 'rgba(46,48,56,0.9)'"
+                            [style.background-color]="
+                              picked ? userPreferences.hexToRgba(cat.colorHex, 0.2) : '#111624'
+                            "
+                            [style.color]="picked ? cat.colorHex : '#A9ABB4'"
+                          >
+                            {{ cat.shortLabel }}
+                          </button>
+                        }
+                      </div>
+                    </div>
+                  </div>
+                }
+              </div>
+
+              <!-- Learned Habits Summary -->
+              @if (draft.learnedWeekdayPatterns.length > 0) {
+                <div class="flex flex-col gap-1.5 rounded-sm border border-outline-variant/70 bg-surface-container-low/80 p-2.5">
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="font-mono text-[10px] font-bold text-secondary uppercase">
+                      {{ i18n.t('stats.learnedHabitsTitle') }}
+                    </span>
+                    <button
+                      type="button"
+                      (click)="resetCoachHabits()"
+                      class="font-mono text-[10px] font-bold text-error uppercase underline-offset-2 hover:underline"
+                    >
+                      {{ i18n.t('stats.resetHabits') }}
+                    </button>
+                  </div>
+                  <div class="flex flex-wrap gap-1.5">
+                    @for (pat of draft.learnedWeekdayPatterns; track pat.splitType + '::' + pat.weekday) {
+                      <span class="rounded-sm border border-secondary/40 bg-secondary-container/30 px-2 py-0.5 font-mono text-[10px] text-secondary uppercase">
+                        {{ weekdayShort(pat.weekday) }} · {{ pat.splitType }} ({{ pat.count }}x)
+                      </span>
+                    }
+                  </div>
+                </div>
+              }
+
+              <button
+                type="button"
+                (click)="saveGymProfile()"
+                class="spring-interact min-h-12 w-full rounded-sm bg-primary px-4 font-label text-[12px] font-bold tracking-wider text-on-primary uppercase"
+              >
+                {{ i18n.t('stats.saveCoachProfile') }}
+              </button>
+            </div>
+          }
+        </article>
 
         <!-- 2. Custom Workout Categories & Unique Colors Manager -->
         <article
@@ -546,11 +866,25 @@ export class StatsComponent implements OnInit {
   protected readonly userPreferences = inject(UserPreferencesService);
   protected readonly aiCoach = inject(AiCoachService);
   protected readonly i18n = inject(I18nService);
+  private readonly router = inject(Router);
 
   protected readonly colorPalette = CATEGORY_COLOR_PALETTE;
+  protected readonly weekdayOrder = WEEKDAY_ORDER;
+  protected readonly crowdLevels: readonly CrowdLevel[] = ['low', 'medium', 'high'];
+  protected readonly recoveryHourOptions = [24, 36, 48, 72] as const;
+
   protected readonly showImportModal = signal(false);
   protected readonly importSuccessMessage = signal<string | null>(null);
   protected readonly tipIndex = signal(0);
+
+  protected readonly showGymProfile = signal(false);
+  protected readonly selectedWeekday = signal<Weekday>(6);
+  protected readonly coachDraft = signal<CoachContextPreferences>(
+    this.userPreferences.coachContext()
+  );
+  protected readonly selectedGymDayPref = computed<GymDayPreference | undefined>(() =>
+    this.coachDraft().days.find((d) => d.weekday === this.selectedWeekday())
+  );
 
   protected readonly showCategoryForm = signal(false);
   protected readonly editingCategoryId = signal<string | null>(null);
@@ -601,6 +935,138 @@ export class StatsComponent implements OnInit {
   protected async regenerateCoachBriefing(): Promise<void> {
     this.tipIndex.set(0);
     await this.aiCoach.generateBriefing({ forceLlm: true });
+  }
+
+  protected async startRecommendedWorkout(
+    workoutId: string,
+    splitType: string
+  ): Promise<void> {
+    await this.userPreferences.recordSplitChoice(splitType);
+    await this.router.navigate(['/workout', workoutId]);
+  }
+
+  protected toggleGymProfile(): void {
+    const nextOpen = !this.showGymProfile();
+    if (nextOpen) {
+      this.coachDraft.set(this.userPreferences.coachContext());
+    }
+    this.showGymProfile.set(nextOpen);
+  }
+
+  protected updateGymName(event: Event): void {
+    const gymName = (event.target as HTMLInputElement).value;
+    this.coachDraft.update((d) => ({ ...d, gymName }));
+  }
+
+  protected updateBusyNotes(event: Event): void {
+    const busyEquipmentNotes = (event.target as HTMLTextAreaElement).value;
+    this.coachDraft.update((d) => ({ ...d, busyEquipmentNotes }));
+  }
+
+  protected setRecoveryHours(hours: number): void {
+    this.coachDraft.update((d) => ({ ...d, minRecoveryHoursSameSplit: hours }));
+  }
+
+  protected getDraftDay(weekday: Weekday): GymDayPreference {
+    return (
+      this.coachDraft().days.find((d) => d.weekday === weekday) ?? {
+        weekday,
+        canTrain: weekday !== 0,
+        crowdLevel: weekday === 6 || weekday === 0 ? 'low' : 'high',
+        preferredSplitTypes: [],
+      }
+    );
+  }
+
+  protected toggleDayCanTrain(weekday: Weekday): void {
+    this.updateDraftDay(weekday, (d) => ({ ...d, canTrain: !d.canTrain }));
+  }
+
+  protected setDayCrowd(weekday: Weekday, crowdLevel: CrowdLevel): void {
+    this.updateDraftDay(weekday, (d) => ({ ...d, crowdLevel }));
+  }
+
+  protected clearDayPreferredSplits(weekday: Weekday): void {
+    this.updateDraftDay(weekday, (d) => ({ ...d, preferredSplitTypes: [] }));
+  }
+
+  protected isDaySplitPreferred(day: GymDayPreference, splitId: string): boolean {
+    return day.preferredSplitTypes.includes(splitId.trim().toUpperCase());
+  }
+
+  protected toggleDayPreferredSplit(weekday: Weekday, splitId: string): void {
+    const key = splitId.trim().toUpperCase();
+    this.updateDraftDay(weekday, (d) => {
+      const exists = d.preferredSplitTypes.includes(key);
+      return {
+        ...d,
+        preferredSplitTypes: exists
+          ? d.preferredSplitTypes.filter((s) => s !== key)
+          : [...d.preferredSplitTypes, key],
+      };
+    });
+  }
+
+  protected async saveGymProfile(): Promise<void> {
+    await this.userPreferences.saveCoachContext(this.coachDraft());
+    this.importSuccessMessage.set(this.i18n.t('stats.coachProfileSaved'));
+  }
+
+  protected async resetCoachHabits(): Promise<void> {
+    await this.userPreferences.resetLearnedPatterns();
+    this.coachDraft.set(this.userPreferences.coachContext());
+  }
+
+  protected crowdLabel(level: CrowdLevel): string {
+    if (level === 'low') {
+      return this.i18n.t('stats.crowdLow');
+    }
+    if (level === 'medium') {
+      return this.i18n.t('stats.crowdMedium');
+    }
+    return this.i18n.t('stats.crowdHigh');
+  }
+
+  protected weekdayShort(weekday: Weekday): string {
+    const isEn = this.i18n.lang() === 'en';
+    const labels: Record<Weekday, string> = isEn
+      ? { 0: 'Sun', 1: 'Mon', 2: 'Tue', 3: 'Wed', 4: 'Thu', 5: 'Fri', 6: 'Sat' }
+      : { 0: 'Dom', 1: 'Lun', 2: 'Mar', 3: 'Mer', 4: 'Gio', 5: 'Ven', 6: 'Sab' };
+    return labels[weekday];
+  }
+
+  protected weekdayFull(weekday: Weekday): string {
+    const isEn = this.i18n.lang() === 'en';
+    const labels: Record<Weekday, string> = isEn
+      ? {
+          0: 'Sunday',
+          1: 'Monday',
+          2: 'Tuesday',
+          3: 'Wednesday',
+          4: 'Thursday',
+          5: 'Friday',
+          6: 'Saturday',
+        }
+      : {
+          0: 'Domenica',
+          1: 'Lunedì',
+          2: 'Martedì',
+          3: 'Mercoledì',
+          4: 'Giovedì',
+          5: 'Venerdì',
+          6: 'Sabato',
+        };
+    return labels[weekday];
+  }
+
+  private updateDraftDay(
+    weekday: Weekday,
+    updater: (day: GymDayPreference) => GymDayPreference
+  ): void {
+    this.coachDraft.update((draft) => ({
+      ...draft,
+      days: draft.days.map((d) => (d.weekday === weekday ? updater(d) : d)),
+    }));
   }
 
   protected openNewCategoryForm(): void {

@@ -14,6 +14,7 @@ import {
   WorkoutCategory,
   WorkoutWithExercises,
 } from '../../core/models';
+import { AiCoachService } from '../../core/services/ai-coach.service';
 import { UserPreferencesService } from '../../core/services/user-preferences.service';
 import { WorkoutService } from '../../core/services/workout.service';
 import { HistoryService } from '../history/history.service';
@@ -290,6 +291,61 @@ const GHOST_SESSION_THRESHOLD_MS = 4 * 60 * 60 * 1000;
               </div>
             </div>
           </article>
+
+          <!-- AI Coach Day-Reorder Proposal Banner (confirmation-first, never auto-switches) (#14) -->
+          @if (showCoachDayBanner() && todayRecommendation(); as rec) {
+            <section
+              class="flex flex-col gap-2.5 rounded-md border border-primary/60 bg-primary-container/25 p-3.5 shadow-[0_0_24px_rgba(6,182,212,0.18)] backdrop-blur-md"
+            >
+              <div class="flex items-start justify-between gap-2">
+                <div class="min-w-0">
+                  <div class="flex items-center gap-1.5">
+                    <span class="h-2 w-2 rounded-sm bg-primary shadow-[0_0_8px_#06B6D4]"></span>
+                    <span class="font-label text-[11px] tracking-wider text-primary uppercase">
+                      {{ i18n.t('home.coachSuggestionTitle') }}
+                    </span>
+                  </div>
+                  <p class="mt-1 font-headline text-[15px] font-bold text-on-surface">
+                    {{ rec.recommendedWorkoutName }}
+                    <span class="font-mono text-[11px] font-normal text-on-surface-variant">
+                      ({{ i18n.t('home.coachKeepRotation') }}: {{ rec.baseRotationWorkoutName }})
+                    </span>
+                  </p>
+                  <p class="mt-0.5 font-body text-[12px] text-on-surface-variant">
+                    {{
+                      i18n.lang() === 'en'
+                        ? rec.reasonsEn.join(' ')
+                        : rec.reasonsIt.join(' ')
+                    }}
+                  </p>
+                </div>
+              </div>
+
+              <div class="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  (click)="acceptCoachRecommendation(rec.recommendedWorkoutId, rec.recommendedSplitType)"
+                  class="spring-interact min-h-11 flex-1 rounded-sm bg-primary px-3 font-mono text-[11px] font-bold text-on-primary uppercase"
+                >
+                  {{ i18n.t('home.coachAcceptToday') }}
+                </button>
+                <button
+                  type="button"
+                  (click)="showSplitSwitcher.set(true); coachSuggestionDismissed.set(true)"
+                  class="spring-interact min-h-11 rounded-sm border border-outline-variant bg-surface-container-low px-3 font-mono text-[11px] font-bold text-on-surface uppercase hover:border-primary"
+                >
+                  {{ i18n.t('home.coachChooseOther') }}
+                </button>
+                <button
+                  type="button"
+                  (click)="coachSuggestionDismissed.set(true)"
+                  class="spring-interact min-h-11 rounded-sm border border-outline-variant/70 bg-surface-container-low px-3 font-mono text-[11px] font-semibold text-on-surface-variant uppercase"
+                >
+                  {{ i18n.t('home.coachDismiss') }}
+                </button>
+              </div>
+            </section>
+          }
 
           <!-- 2. Bold 'INSERT COIN / START MISSION' Hero Card + Daily Split Switcher + Cartridge Preview -->
           @if (activeHeroWorkout(); as hero) {
@@ -720,6 +776,7 @@ export class HomeComponent implements OnInit {
   protected readonly workoutService = inject(WorkoutService);
   protected readonly historyService = inject(HistoryService);
   protected readonly userPreferences = inject(UserPreferencesService);
+  protected readonly aiCoach = inject(AiCoachService);
   protected readonly i18n = inject(I18nService);
   private readonly router = inject(Router);
 
@@ -730,8 +787,25 @@ export class HomeComponent implements OnInit {
   protected readonly importSuccessMessage = signal<string | null>(null);
   protected readonly selectedWorkoutId = signal<string | null>(null);
   protected readonly showSplitSwitcher = signal(false);
+  protected readonly coachSuggestionDismissed = signal(false);
   protected readonly previewWorkout = signal<WorkoutWithExercises | null>(null);
   protected readonly ghostActionBusy = signal(false);
+
+  protected readonly todayRecommendation = computed(() =>
+    this.aiCoach.getTodayRecommendation()
+  );
+
+  protected readonly showCoachDayBanner = computed(() => {
+    if (this.coachSuggestionDismissed()) {
+      return false;
+    }
+    const rec = this.todayRecommendation();
+    if (!rec || !rec.isReorderSuggested) {
+      return false;
+    }
+    const currentHeroId = this.activeHeroWorkout()?.id ?? null;
+    return currentHeroId !== rec.recommendedWorkoutId;
+  });
 
   protected readonly showOnboarding = computed<boolean>(
     () =>
@@ -883,6 +957,15 @@ export class HomeComponent implements OnInit {
     this.showSplitSwitcher.set(false);
   }
 
+  protected acceptCoachRecommendation(
+    workoutId: string,
+    splitType: string
+  ): void {
+    this.selectedWorkoutId.set(workoutId);
+    this.coachSuggestionDismissed.set(true);
+    void this.userPreferences.recordSplitChoice(splitType);
+  }
+
   protected resetSplitSelection(): void {
     this.selectedWorkoutId.set(null);
     this.showSplitSwitcher.set(false);
@@ -902,6 +985,14 @@ export class HomeComponent implements OnInit {
   }
 
   protected openWorkout(workoutId: string): void {
+    if (this.selectedWorkoutId() === workoutId) {
+      const chosen = this.workoutService
+        .workouts()
+        .find((w) => w.id === workoutId);
+      if (chosen) {
+        void this.userPreferences.recordSplitChoice(chosen.split_type);
+      }
+    }
     void this.router.navigate(['/workout', workoutId]);
   }
 

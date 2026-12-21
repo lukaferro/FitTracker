@@ -7,6 +7,7 @@ import {
 import { SetLog, WorkoutWithExercises } from '../models';
 import { AiCoachService } from './ai-coach.service';
 import { SupabaseService } from './supabase.service';
+import { COACH_CONTEXT_STORAGE_KEY } from './user-preferences.service';
 
 function makeSet(overrides: Partial<SetLog> = {}): SetLog {
   return {
@@ -90,6 +91,7 @@ describe('AiCoachService', () => {
   const invokeMock = vi.fn();
 
   beforeEach(() => {
+    localStorage.removeItem(COACH_CONTEXT_STORAGE_KEY);
     invokeMock.mockReset();
     TestBed.configureTestingModule({
       providers: [
@@ -250,5 +252,23 @@ describe('AiCoachService', () => {
 
     expect(debriefEn.volumeComparison).toContain('+25%');
     expect(debriefEn.prSummary).toContain('new PR');
+  });
+
+  it('includes dayRecommendation and actionSuggestions in buildLocalBriefing', () => {
+    const service = TestBed.inject(AiCoachService);
+    const workouts: WorkoutWithExercises[] = [
+      makeWorkout('ex-1', 'Bench Press', 3, '8-10'),
+    ];
+    const sessions: CompletedSessionDetail[] = [
+      makeSession('ex-1', [
+        makeSet({ exercise_id: 'ex-1', set_number: 1, weight_kg: 60, reps: 10 }),
+        makeSet({ exercise_id: 'ex-1', set_number: 2, weight_kg: 60, reps: 10 }),
+        makeSet({ exercise_id: 'ex-1', set_number: 3, weight_kg: 60, reps: 10 }),
+      ]),
+    ];
+
+    const briefing = service.buildLocalBriefing(sessions, [], workouts, 1, 'it');
+    expect(briefing.dayRecommendation?.recommendedWorkoutId).toBe('w-1');
+    expect(briefing.actionSuggestions.some((s) => s.kind === 'load_increase')).toBe(true);
   });
 });

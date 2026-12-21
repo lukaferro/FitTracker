@@ -1586,6 +1586,7 @@ export class WorkoutService {
           return item.sessionId !== sessionId;
         case 'insert_set':
         case 'update_set':
+        case 'upsert_session_exercise_log':
           return item.payload.session_id !== sessionId;
         case 'delete_set':
           return true;
@@ -1703,6 +1704,7 @@ export class WorkoutService {
         return item.sessionId;
       case 'insert_set':
       case 'update_set':
+      case 'upsert_session_exercise_log':
         return item.payload.session_id;
       case 'delete_set':
         return null;
