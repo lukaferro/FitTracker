@@ -443,18 +443,35 @@ interface ChartNode {
                         </p>
                       }
 
-                      @for (ex of item.exercises; track ex.exerciseId) {
+                      @for (ex of item.exercises; track ex.exerciseId + '::' + (ex.variantName ?? ''); let exIdx = $index) {
                         <div
                           class="rounded-sm border border-outline-variant/60 bg-surface-container/60 p-2.5"
                         >
                           <div class="flex items-center justify-between gap-2">
-                            <span class="font-headline text-[13px] font-bold text-on-surface">
-                              {{ ex.exerciseName }}
-                            </span>
-                            <span class="font-mono text-[11px] font-semibold text-primary tabular-nums">
+                            <div class="flex min-w-0 items-center gap-1.5">
+                              <span class="shrink-0 font-mono text-[10px] font-semibold text-on-surface-variant tabular-nums">
+                                #{{ (exIdx + 1).toString().padStart(2, '0') }}
+                              </span>
+                              <span class="truncate font-headline text-[13px] font-bold text-on-surface">
+                                {{ ex.exerciseName }}
+                              </span>
+                              @if (ex.variantName) {
+                                <span
+                                  class="shrink-0 rounded-sm border border-secondary/45 bg-secondary-container/40 px-1.5 py-0.5 font-mono text-[9px] font-bold text-secondary uppercase"
+                                >
+                                  {{ i18n.t('history.variantBadge') }}
+                                </span>
+                              }
+                            </div>
+                            <span class="shrink-0 font-mono text-[11px] font-semibold text-primary tabular-nums">
                               MAX {{ ex.maxWeightKg }} kg
                             </span>
                           </div>
+                          @if (ex.exerciseNotes) {
+                            <p class="mt-1 rounded-sm border border-secondary/25 bg-secondary-container/15 px-2 py-1 font-body text-[11px] italic text-on-secondary-container">
+                              {{ i18n.t('history.exerciseNoteLabel') }}: {{ ex.exerciseNotes }}
+                            </p>
+                          }
                           <div class="mt-1.5 flex flex-wrap gap-1.5">
                             @for (s of ex.sets; track s.id) {
                               <span

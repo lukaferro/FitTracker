@@ -1,3 +1,4 @@
+import { NextSetSuggestion } from './set-suggestion.util';
 import { parseRepRange } from './workout.model';
 
 export interface WorkoutSession {
@@ -19,6 +20,8 @@ export interface SetLog {
   rpe: number | null;
   is_warmup: boolean;
   completed_at: string;
+  variant_name?: string | null;
+  execution_order?: number | null;
 }
 
 export interface NewSetLog {
@@ -31,6 +34,18 @@ export interface NewSetLog {
   rpe?: number | null;
   is_warmup?: boolean;
   completed_at?: string;
+  variant_name?: string | null;
+  execution_order?: number | null;
+}
+
+export interface SessionExerciseLog {
+  id?: string;
+  session_id: string;
+  exercise_id: string;
+  execution_order: number;
+  notes: string | null;
+  selected_variant: string | null;
+  updated_at?: string;
 }
 
 export type SyncStatus = 'idle' | 'pending' | 'synced' | 'error';
@@ -47,6 +62,9 @@ export interface ActiveSetRow {
   syncStatus: SyncStatus;
   previousWeightKg: number | null;
   previousReps: number | null;
+  variantName?: string | null;
+  suggestion?: NextSetSuggestion | null;
+  manuallyEdited?: boolean;
 }
 
 export interface ExerciseHistorySummary {
@@ -54,6 +72,9 @@ export interface ExerciseHistorySummary {
   lastSessionDate: string | null;
   lastSets: SetLog[];
   readyToIncreaseWeight: boolean;
+  variantName?: string | null;
+  lastExerciseNote?: string | null;
+  knownVariants?: string[];
 }
 
 export type OfflineQueueItem =
@@ -79,6 +100,11 @@ export type OfflineQueueItem =
   | {
       kind: 'delete_set';
       logId: string;
+      enqueuedAt: string;
+    }
+  | {
+      kind: 'upsert_session_exercise_log';
+      payload: SessionExerciseLog;
       enqueuedAt: string;
     }
   | {

@@ -1,7 +1,13 @@
 import { inject, Injectable } from '@angular/core';
 import * as XLSX from 'xlsx';
-import { SplitType, Workout } from '../../core/models';
+import {
+  getExerciseVariants,
+  parseExerciseVariants,
+  SplitType,
+  Workout,
+} from '../../core/models';
 import { SupabaseService } from '../../core/services/supabase.service';
+import { EXERCISE_VARIANTS_CACHE_KEY } from '../../core/services/workout.service';
 
 export interface ImportedExerciseDraft {
   localId: string;
@@ -11,6 +17,7 @@ export interface ImportedExerciseDraft {
   target_reps: string;
   rest_seconds: number;
   notes: string;
+  variants: string[];
 }
 
 export interface ImportedWorkoutDraft {
@@ -41,6 +48,7 @@ interface AiParsedWorkoutExercise {
   reps?: string;
   restSeconds?: number;
   notes?: string;
+  variants?: string[];
 }
 
 interface AiParsedWorkout {
@@ -64,6 +72,7 @@ export class PlanImportService {
       target_reps: '8-12',
       rest_seconds: 90,
       notes: '',
+      variants: [],
     };
   }
 
@@ -358,6 +367,24 @@ export class PlanImportService {
         continue;
       }
 
+      // Attach continuation alternative lines (e.g. "oppure Alzate manubri", "/ Cable Fly") to previous exercise
+      const altLineMatch = /^(?:oppure|in alternativa|o|or|\/|alt(?:ernativa)?:?)\s+(.+)$/i.exec(line);
+      if (
+        altLineMatch &&
+        exercises.length > 0 &&
+        !this.looksLikeExerciseLine(altLineMatch[1])
+      ) {
+        const prev = exercises[exercises.length - 1];
+        const parsedAlt = parseExerciseVariants(altLineMatch[1].trim());
+        const merged = getExerciseVariants(prev.name, [
+          ...prev.variants,
+          parsedAlt.primaryName,
+          ...parsedAlt.variants,
+        ]);
+        prev.variants = merged;
+        continue;
+      }
+
       const parsedLine = this.parseFreeformLine(line, exercises.length + 1);
       if (parsedLine) {
         exercises.push(parsedLine);
@@ -441,20 +468,46 @@ export class PlanImportService {
 
     const workout = createdWorkout as Workout;
 
-    const exercisePayloads = validExercises.map((ex, idx) => ({
-      workout_id: workout.id,
-      name: ex.name.trim(),
-      muscle_group: ex.muscle_group.trim() || this.inferMuscleGroup(ex.name),
-      target_sets: Math.max(1, Math.min(20, Math.round(ex.target_sets || 3))),
-      target_reps: ex.target_reps.trim() || '8-12',
-      rest_seconds: Math.max(15, Math.min(600, Math.round(ex.rest_seconds || 90))),
-      notes: ex.notes.trim() || null,
-      order_index: idx + 1,
-    }));
+    const exercisePayloads = validExercises.map((ex, idx) => {
+      const parsed = parseExerciseVariants(ex.name);
+      const primaryName = parsed.primaryName || ex.name.trim();
+      const variants = getExerciseVariants(primaryName, [
+        ...parsed.variants,
+        ...(ex.variants ?? []),
+      ]);
+      return {
+        workout_id: workout.id,
+        name: primaryName,
+        muscle_group: ex.muscle_group.trim() || this.inferMuscleGroup(primaryName),
+        target_sets: Math.max(1, Math.min(20, Math.round(ex.target_sets || 3))),
+        target_reps: ex.target_reps.trim() || '8-12',
+        rest_seconds: Math.max(15, Math.min(600, Math.round(ex.rest_seconds || 90))),
+        notes: ex.notes.trim() || null,
+        order_index: idx + 1,
+        variants,
+      };
+    });
 
-    const { error: exError } = await this.supabase
+    let { error: exError } = await this.supabase
       .from('exercises')
       .insert(exercisePayloads);
+
+    if (exError && this.isMissingVariantsColumnError(exError)) {
+      const legacyPayloads = exercisePayloads.map(
+        ({ variants: _v, ...rest }) => rest
+      );
+      const retryRes = await this.supabase
+        .from('exercises')
+        .insert(legacyPayloads)
+        .select('id,order_index');
+      exError = retryRes.error;
+      if (!exError && Array.isArray(retryRes.data)) {
+        this.cacheImportedVariants(
+          retryRes.data as Array<{ id: string; order_index: number }>,
+          exercisePayloads
+        );
+      }
+    }
 
     if (exError) {
       await this.supabase.from('workouts').delete().eq('id', workout.id);
@@ -660,14 +713,18 @@ export class PlanImportService {
         this.parseRestSeconds(`${rawSets} ${rawReps}`) ??
         90;
 
+      const parsedVariants = parseExerciseVariants(rawName);
+      const primaryName = parsedVariants.primaryName || rawName;
+
       result.push({
         localId: `csv_${Date.now()}_${i}`,
-        name: rawName,
-        muscle_group: rawMuscle || this.inferMuscleGroup(rawName),
+        name: primaryName,
+        muscle_group: rawMuscle || this.inferMuscleGroup(primaryName),
         target_sets: Number.isFinite(parsedSets) && parsedSets > 0 ? parsedSets : 3,
         target_reps: parsedReps,
         rest_seconds: parsedRest,
         notes: rawNotes,
+        variants: parsedVariants.variants,
       });
     }
 
@@ -690,14 +747,17 @@ export class PlanImportService {
       if (cleaned.length < 4) {
         return null;
       }
+      const parsed = parseExerciseVariants(cleaned);
+      const primaryName = parsed.primaryName || cleaned;
       return {
         localId: `txt_${Date.now()}_${index}`,
-        name: cleaned,
-        muscle_group: this.inferMuscleGroup(cleaned),
+        name: primaryName,
+        muscle_group: this.inferMuscleGroup(primaryName),
         target_sets: 3,
         target_reps: '8-12',
         rest_seconds: this.parseRestSeconds(cleaned) ?? 90,
         notes: '',
+        variants: parsed.variants,
       };
     }
 
@@ -717,7 +777,8 @@ export class PlanImportService {
       .replace(/^[\s\-–:|]+/, '')
       .trim();
 
-    const name = rawNamePart || `Esercizio ${index}`;
+    const parsedName = parseExerciseVariants(rawNamePart || `Esercizio ${index}`);
+    const name = parsedName.primaryName || rawNamePart || `Esercizio ${index}`;
 
     return {
       localId: `txt_${Date.now()}_${index}`,
@@ -727,6 +788,7 @@ export class PlanImportService {
       target_reps: targetReps || '8-12',
       rest_seconds: restSeconds,
       notes: trailingPart,
+      variants: parsedName.variants,
     };
   }
 
@@ -874,8 +936,12 @@ export class PlanImportService {
       });
       const textRows = rows
         .map((row) =>
-          row
-            .map((cell) => String(cell ?? '').replace(/\s+/g, ' ').trim())
+          row.map((cell) =>
+            String(cell ?? '')
+              .replace(/\r?\n+/g, ' / ')
+              .replace(/\s+/g, ' ')
+              .trim()
+          )
         )
         .filter((cells) => cells.some((c) => c.length > 0))
         .map((cells) => {
@@ -921,7 +987,16 @@ export class PlanImportService {
       const exercises: ImportedExerciseDraft[] = rawExercises
         .filter((ex) => typeof ex.name === 'string' && ex.name.trim().length > 0)
         .map((ex, exIdx) => {
-          const name = (ex.name ?? '').trim();
+          const rawName = (ex.name ?? '').trim();
+          const parsedName = parseExerciseVariants(rawName);
+          const name = parsedName.primaryName || rawName;
+          const aiVariants = Array.isArray(ex.variants)
+            ? ex.variants.filter((v): v is string => typeof v === 'string')
+            : [];
+          const variants = getExerciseVariants(name, [
+            ...parsedName.variants,
+            ...aiVariants,
+          ]);
           const sets =
             typeof ex.sets === 'number' && Number.isFinite(ex.sets) && ex.sets > 0
               ? Math.min(20, Math.round(ex.sets))
@@ -945,6 +1020,7 @@ export class PlanImportService {
             target_reps: reps,
             rest_seconds: rest,
             notes: typeof ex.notes === 'string' ? ex.notes.trim() : '',
+            variants,
           };
         });
 
@@ -1017,5 +1093,43 @@ export class PlanImportService {
     }
 
     return null;
+  }
+
+  private isMissingVariantsColumnError(error: unknown): boolean {
+    if (!error || typeof error !== 'object') {
+      return false;
+    }
+    const errObj = error as { code?: string; message?: string; details?: string };
+    const code = errObj.code ?? '';
+    const text = `${errObj.message ?? ''} ${errObj.details ?? ''}`.toLowerCase();
+    return (
+      (code === '42703' || code === 'PGRST204' || text.includes('column')) &&
+      text.includes('variants')
+    );
+  }
+
+  private cacheImportedVariants(
+    insertedRows: Array<{ id: string; order_index: number }>,
+    payloads: Array<{ order_index: number; variants: string[] }>
+  ): void {
+    if (typeof localStorage === 'undefined') {
+      return;
+    }
+    try {
+      const raw = localStorage.getItem(EXERCISE_VARIANTS_CACHE_KEY);
+      const cache =
+        raw && typeof JSON.parse(raw) === 'object'
+          ? (JSON.parse(raw) as Record<string, string[]>)
+          : {};
+      for (const row of insertedRows) {
+        const match = payloads.find((p) => p.order_index === row.order_index);
+        if (match && match.variants.length > 0) {
+          cache[row.id] = match.variants;
+        }
+      }
+      localStorage.setItem(EXERCISE_VARIANTS_CACHE_KEY, JSON.stringify(cache));
+    } catch {
+      // Ignore storage errors
+    }
   }
 }

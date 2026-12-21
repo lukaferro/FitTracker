@@ -47,6 +47,7 @@ interface ParsedWorkoutExerciseOutput {
   reps: string;
   restSeconds?: number;
   notes?: string;
+  variants?: string[];
 }
 
 interface ParsedWorkoutOutput {
@@ -307,9 +308,10 @@ function buildWorkoutParserPrompt(
     'You are an expert strength-training program parser.',
     'Analyze the extracted workout text/tables (which may contain multiple sheets prefixed with === SHEET: ... ===, tab-separated Google Sheets/Excel tables, CSV, or multi-day splits like Upper, Lower, Full, Push/Pull/Legs, Giorno A/B/C).',
     'Split distinct workout days/splits into separate objects inside the "workouts" array.',
+    'If an exercise lists alternative options separated by "/", ",", "oppure", "o", "or", "-", "+", ";", or newlines, put the primary option in "name" and all alternative options in "variants": ["..."]. Omit or leave "variants": [] when there are no alternatives.',
     'If the text only has one workout day, return a single object in "workouts".',
     `Respond ONLY with valid JSON (no markdown, no explanation) matching this exact schema (keep titles and notes concise, language=${lang}; use UPPER, LOWER, FULL_BODY for classic splits, or the specific concise focus name like BRACCIA, GAMBE, PUSH, PULL, SPALLE, PETTO, DORSO, CORE, CARDIO, OPZIONALE instead of generic CUSTOM):`,
-    '{"workouts":[{"title":"string","category":"UPPER | LOWER | FULL_BODY | BRACCIA | GAMBE | PUSH | PULL | SPALLE | PETTO | DORSO | CORE | CARDIO | OPZIONALE","exercises":[{"name":"string","sets":4,"reps":"8-10","restSeconds":90,"notes":""}]}]}',
+    '{"workouts":[{"title":"string","category":"UPPER | LOWER | FULL_BODY | BRACCIA | GAMBE | PUSH | PULL | SPALLE | PETTO | DORSO | CORE | CARDIO | OPZIONALE","exercises":[{"name":"string","variants":["optional alternative"],"sets":4,"reps":"8-10","restSeconds":90,"notes":""}]}]}',
     `Source filename: ${fileName ?? 'pasted-text'}`,
     'Input text:',
     truncated,
@@ -375,6 +377,22 @@ function parseWorkoutsJson(raw: string): ParsedWorkoutOutput[] {
           : 90;
       const notes =
         typeof exObj['notes'] === 'string' ? exObj['notes'].trim() : '';
+      const rawVariants = Array.isArray(exObj['variants'])
+        ? exObj['variants']
+        : [];
+      const seenVariants = new Set<string>([name.toLowerCase()]);
+      const variants: string[] = [];
+      for (const v of rawVariants) {
+        if (typeof v !== 'string') {
+          continue;
+        }
+        const cleanedVariant = v.trim().replace(/\s+/g, ' ');
+        if (!cleanedVariant || seenVariants.has(cleanedVariant.toLowerCase())) {
+          continue;
+        }
+        seenVariants.add(cleanedVariant.toLowerCase());
+        variants.push(cleanedVariant);
+      }
 
       exercises.push({
         name,
@@ -382,6 +400,7 @@ function parseWorkoutsJson(raw: string): ParsedWorkoutOutput[] {
         reps,
         restSeconds,
         ...(notes ? { notes } : {}),
+        ...(variants.length > 0 ? { variants } : {}),
       });
     }
 

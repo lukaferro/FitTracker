@@ -657,6 +657,11 @@ const GHOST_SESSION_THRESHOLD_MS = 4 * 60 * 60 * 1000;
                       <h3 class="font-headline text-[15px] font-bold text-on-surface">
                         {{ ex.name }}
                       </h3>
+                      @if (ex.variants && ex.variants.length > 0) {
+                        <p class="mt-0.5 font-mono text-[10px] text-secondary">
+                          Alt: {{ ex.variants.join(' / ') }}
+                        </p>
+                      }
                     </div>
 
                     <div class="flex shrink-0 flex-col items-end">

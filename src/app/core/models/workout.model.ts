@@ -21,6 +21,7 @@ export interface Exercise {
   notes: string | null;
   order_index: number;
   created_at: string;
+  variants?: string[] | null;
 }
 
 export interface WorkoutWithExercises extends Workout {

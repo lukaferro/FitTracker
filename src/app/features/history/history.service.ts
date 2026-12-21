@@ -1,12 +1,15 @@
 import { computed, inject, Injectable, signal } from '@angular/core';
 import {
+  buildVariantKey,
   Exercise,
+  SessionExerciseLog,
   SetLog,
   SplitType,
   Workout,
   WorkoutSession,
 } from '../../core/models';
 import { SupabaseService } from '../../core/services/supabase.service';
+import { SESSION_EXERCISE_LOGS_CACHE_KEY } from '../../core/services/workout.service';
 
 export interface SessionExerciseSummary {
   exerciseId: string;
@@ -15,6 +18,9 @@ export interface SessionExerciseSummary {
   sets: SetLog[];
   maxWeightKg: number;
   totalVolumeKg: number;
+  variantName?: string | null;
+  exerciseNotes?: string | null;
+  executionOrder?: number | null;
 }
 
 export interface CompletedSessionDetail {
@@ -127,6 +133,7 @@ export class HistoryService {
       );
 
       let rawLogs: SetLog[] = [];
+      let rawExerciseMetaLogs: SessionExerciseLog[] = [];
       if (rawSessions.length > 0) {
         const sessionIds = rawSessions.map((s) => s.id);
         const { data: logsData, error: logsError } = await this.supabase
@@ -139,6 +146,8 @@ export class HistoryService {
           throw logsError;
         }
         rawLogs = (logsData ?? []) as SetLog[];
+
+        rawExerciseMetaLogs = await this.fetchSessionExerciseMetaLogs(sessionIds);
       }
 
       const logsBySession = new Map<string, SetLog[]>();
@@ -148,27 +157,61 @@ export class HistoryService {
         logsBySession.set(log.session_id, list);
       }
 
+      const metaBySessionExercise = new Map<string, SessionExerciseLog>();
+      for (const meta of rawExerciseMetaLogs) {
+        metaBySessionExercise.set(`${meta.session_id}::${meta.exercise_id}`, meta);
+      }
+
       const detailedSessions: CompletedSessionDetail[] = [];
-      const trendPointsByExercise = new Map<string, ExerciseTrendPoint[]>();
+      const trendPointsByKey = new Map<
+        string,
+        {
+          exerciseId: string;
+          exerciseName: string;
+          muscleGroup: string;
+          points: ExerciseTrendPoint[];
+        }
+      >();
 
       for (const session of rawSessions) {
         const workout = workoutMap.get(session.workout_id);
         const sessionLogs = logsBySession.get(session.id) ?? [];
 
-        const groupedExercises = new Map<string, SetLog[]>();
+        const groupedExercises = new Map<
+          string,
+          { exerciseId: string; variantName: string | null; logs: SetLog[] }
+        >();
         for (const log of sessionLogs) {
-          const list = groupedExercises.get(log.exercise_id) ?? [];
-          list.push(log);
-          groupedExercises.set(log.exercise_id, list);
+          const variantName = log.variant_name?.trim()
+            ? log.variant_name.trim()
+            : null;
+          const groupKey = buildVariantKey(log.exercise_id, variantName);
+          const existing = groupedExercises.get(groupKey);
+          if (existing) {
+            existing.logs.push(log);
+          } else {
+            groupedExercises.set(groupKey, {
+              exerciseId: log.exercise_id,
+              variantName,
+              logs: [log],
+            });
+          }
         }
 
-        const exerciseSummaries: SessionExerciseSummary[] = [];
+        const exerciseSummariesWithSort: Array<{
+          summary: SessionExerciseSummary;
+          sortOrder: number;
+          earliestTs: number;
+        }> = [];
         let sessionVolume = 0;
         let workingSets = 0;
 
-        for (const [exId, exLogs] of groupedExercises.entries()) {
-          const meta = exerciseMap.get(exId);
-          const sortedLogs = [...exLogs].sort(
+        for (const [groupKey, group] of groupedExercises.entries()) {
+          const meta = exerciseMap.get(group.exerciseId);
+          const sessionMeta = metaBySessionExercise.get(
+            `${session.id}::${group.exerciseId}`
+          );
+          const sortedLogs = [...group.logs].sort(
             (a, b) => a.set_number - b.set_number
           );
           const working = sortedLogs.filter((l) => !l.is_warmup);
@@ -184,26 +227,66 @@ export class HistoryService {
           workingSets += working.length;
           sessionVolume += exVolume;
 
-          exerciseSummaries.push({
-            exerciseId: exId,
-            exerciseName: meta?.name ?? 'Esercizio',
-            muscleGroup: meta?.muscle_group ?? 'Generale',
-            sets: sortedLogs,
-            maxWeightKg: maxWeight,
-            totalVolumeKg: Math.round(exVolume),
+          const minSetOrder = sortedLogs.reduce<number | null>((min, l) => {
+            if (typeof l.execution_order !== 'number') {
+              return min;
+            }
+            return min === null ? l.execution_order : Math.min(min, l.execution_order);
+          }, null);
+          const executionOrder = sessionMeta?.execution_order ?? minSetOrder ?? null;
+          const earliestTs = sortedLogs.reduce((min, l) => {
+            const ts = Date.parse(l.completed_at);
+            return Number.isFinite(ts) ? Math.min(min, ts) : min;
+          }, Infinity);
+
+          const displayName = group.variantName
+            ? group.variantName
+            : meta?.name ?? 'Esercizio';
+
+          exerciseSummariesWithSort.push({
+            summary: {
+              exerciseId: group.exerciseId,
+              exerciseName: displayName,
+              muscleGroup: meta?.muscle_group ?? 'Generale',
+              sets: sortedLogs,
+              maxWeightKg: maxWeight,
+              totalVolumeKg: Math.round(exVolume),
+              variantName: group.variantName,
+              exerciseNotes: sessionMeta?.notes ?? null,
+              executionOrder,
+            },
+            sortOrder: executionOrder ?? Number.MAX_SAFE_INTEGER,
+            earliestTs,
           });
 
           if (working.length > 0 && session.completed_at) {
-            const pointList = trendPointsByExercise.get(exId) ?? [];
-            pointList.push({
+            let trendEntry = trendPointsByKey.get(groupKey);
+            if (!trendEntry) {
+              trendEntry = {
+                exerciseId: groupKey,
+                exerciseName: group.variantName
+                  ? `${meta?.name ?? 'Esercizio'} · ${group.variantName}`
+                  : meta?.name ?? 'Esercizio',
+                muscleGroup: meta?.muscle_group ?? 'Generale',
+                points: [],
+              };
+              trendPointsByKey.set(groupKey, trendEntry);
+            }
+            trendEntry.points.push({
               dateIso: session.completed_at,
               label: this.formatShortDate(session.completed_at),
               maxWeightKg: maxWeight,
               volumeKg: Math.round(exVolume),
             });
-            trendPointsByExercise.set(exId, pointList);
           }
         }
+
+        exerciseSummariesWithSort.sort((a, b) => {
+          if (a.sortOrder !== b.sortOrder) {
+            return a.sortOrder - b.sortOrder;
+          }
+          return a.earliestTs - b.earliestTs;
+        });
 
         detailedSessions.push({
           session,
@@ -211,14 +294,13 @@ export class HistoryService {
           splitType: workout?.split_type ?? 'FULL_BODY',
           workingSetsCount: workingSets,
           totalVolumeKg: Math.round(sessionVolume),
-          exercises: exerciseSummaries,
+          exercises: exerciseSummariesWithSort.map((item) => item.summary),
         });
       }
 
       const trends: ExerciseTrendSeries[] = [];
-      for (const [exId, points] of trendPointsByExercise.entries()) {
-        const meta = exerciseMap.get(exId);
-        const chronological = [...points].sort(
+      for (const entry of trendPointsByKey.values()) {
+        const chronological = [...entry.points].sort(
           (a, b) => Date.parse(a.dateIso) - Date.parse(b.dateIso)
         );
         const personalBestKg = chronological.reduce(
@@ -226,9 +308,9 @@ export class HistoryService {
           0
         );
         trends.push({
-          exerciseId: exId,
-          exerciseName: meta?.name ?? 'Esercizio',
-          muscleGroup: meta?.muscle_group ?? 'Generale',
+          exerciseId: entry.exerciseId,
+          exerciseName: entry.exerciseName,
+          muscleGroup: entry.muscleGroup,
           points: chronological,
           personalBestKg,
         });
@@ -254,6 +336,56 @@ export class HistoryService {
 
     this.inFlightLoad = run();
     return this.inFlightLoad;
+  }
+
+  private async fetchSessionExerciseMetaLogs(
+    sessionIds: string[]
+  ): Promise<SessionExerciseLog[]> {
+    const merged = new Map<string, SessionExerciseLog>();
+    const sessionSet = new Set(sessionIds);
+
+    if (typeof localStorage !== 'undefined') {
+      try {
+        const raw = localStorage.getItem(SESSION_EXERCISE_LOGS_CACHE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw) as Record<string, SessionExerciseLog>;
+          for (const entry of Object.values(parsed)) {
+            if (sessionSet.has(entry.session_id)) {
+              merged.set(`${entry.session_id}::${entry.exercise_id}`, entry);
+            }
+          }
+        }
+      } catch {
+        // Ignore cache read errors
+      }
+    }
+
+    try {
+      const { data, error } = await this.supabase
+        .from('session_exercise_logs')
+        .select('*')
+        .in('session_id', sessionIds);
+
+      if (!error && Array.isArray(data)) {
+        for (const row of data as SessionExerciseLog[]) {
+          const key = `${row.session_id}::${row.exercise_id}`;
+          const existing = merged.get(key);
+          if (!existing) {
+            merged.set(key, row);
+          } else {
+            const dbTs = Date.parse(row.updated_at ?? '') || 0;
+            const localTs = Date.parse(existing.updated_at ?? '') || 0;
+            if (dbTs >= localTs) {
+              merged.set(key, row);
+            }
+          }
+        }
+      }
+    } catch {
+      // Gracefully ignore missing table errors before migration is run
+    }
+
+    return Array.from(merged.values());
   }
 
   private formatShortDate(iso: string): string {

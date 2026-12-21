@@ -1,10 +1,13 @@
 import { computed, DestroyRef, effect, inject, Injectable, signal } from '@angular/core';
 import {
+  buildVariantKey,
   evaluateDoubleProgression,
   Exercise,
   ExerciseHistorySummary,
+  getExerciseVariants,
   NewSetLog,
   OfflineQueueItem,
+  SessionExerciseLog,
   SetLog,
   Workout,
   WorkoutSession,
@@ -17,6 +20,8 @@ const ACTIVE_SESSION_STORAGE_KEY = 'fittracker_active_session_id';
 const ACTIVE_SESSION_DATA_STORAGE_KEY = 'fittracker_active_session_data_v1';
 const WORKOUTS_CACHE_STORAGE_KEY = 'fittracker_workouts_cache_v1';
 const OFFLINE_QUEUE_STORAGE_KEY = 'fittracker_offline_queue';
+export const EXERCISE_VARIANTS_CACHE_KEY = 'fittracker_exercise_variants_v1';
+export const SESSION_EXERCISE_LOGS_CACHE_KEY = 'fittracker_session_exercise_logs_v1';
 
 interface WorkoutsLocalCache {
   active: WorkoutWithExercises[];
@@ -27,11 +32,38 @@ interface WorkoutsLocalCache {
 export interface StartSessionResult {
   session: WorkoutSession;
   existingLogs: SetLog[];
+  existingExerciseLogs: SessionExerciseLog[];
 }
 
 export interface SaveSetResult {
   logId: string;
   synced: boolean;
+}
+
+function isMissingColumnError(error: unknown, columns: readonly string[]): boolean {
+  if (!error || typeof error !== 'object') {
+    return false;
+  }
+  const errObj = error as { code?: string; message?: string; details?: string };
+  const code = errObj.code ?? '';
+  const text = `${errObj.message ?? ''} ${errObj.details ?? ''}`.toLowerCase();
+  if (code !== '42703' && code !== 'PGRST204' && !text.includes('column')) {
+    return false;
+  }
+  return columns.some((col) => text.includes(col.toLowerCase()));
+}
+
+function isMissingTableError(error: unknown, tableName: string): boolean {
+  if (!error || typeof error !== 'object') {
+    return false;
+  }
+  const errObj = error as { code?: string; message?: string; details?: string };
+  const code = errObj.code ?? '';
+  const text = `${errObj.message ?? ''} ${errObj.details ?? ''}`.toLowerCase();
+  if (code === '42P01' || code === 'PGRST205') {
+    return true;
+  }
+  return text.includes(tableName.toLowerCase()) && (text.includes('does not exist') || text.includes('schema cache'));
 }
 
 @Injectable({
@@ -58,9 +90,28 @@ export class WorkoutService {
   );
   readonly pendingSyncCount = signal(this.readQueue().length);
 
-  readonly lastCompletedSession = computed<WorkoutSession | null>(
-    () => this.recentSessions().find((s) => s.completed_at !== null) ?? null
-  );
+  readonly lastCompletedSession = computed<WorkoutSession | null>(() => {
+    let latest: WorkoutSession | null = null;
+    let latestTs = -Infinity;
+    for (const s of this.recentSessions()) {
+      if (!s.completed_at) {
+        continue;
+      }
+      const ts = Date.parse(s.completed_at);
+      const effectiveTs = Number.isFinite(ts) ? ts : Date.parse(s.started_at);
+      if (!Number.isFinite(effectiveTs)) {
+        if (!latest) {
+          latest = s;
+        }
+        continue;
+      }
+      if (effectiveTs > latestTs) {
+        latestTs = effectiveTs;
+        latest = s;
+      }
+    }
+    return latest;
+  });
 
   readonly sessionsLast7Days = computed<number>(() => {
     const sevenDaysAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
@@ -189,7 +240,9 @@ export class WorkoutService {
         }
 
         const rawWorkouts = (workoutsRes.data ?? []) as Workout[];
-        const rawExercises = (exercisesRes.data ?? []) as Exercise[];
+        const rawExercises = ((exercisesRes.data ?? []) as Exercise[]).map((ex) =>
+          this.mergeLocalExerciseVariants(ex)
+        );
         const rawSessions = (sessionsRes.data ?? []) as WorkoutSession[];
 
         const exercisesByWorkout = new Map<string, Exercise[]>();
@@ -266,7 +319,9 @@ export class WorkoutService {
       }
 
       const workout = workoutRes.data as Workout;
-      const exercises = (exercisesRes.data ?? []) as Exercise[];
+      const exercises = ((exercisesRes.data ?? []) as Exercise[]).map((ex) =>
+        this.mergeLocalExerciseVariants(ex)
+      );
       const full: WorkoutWithExercises = { ...workout, exercises };
 
       this.workouts.update((current) => {
@@ -292,74 +347,259 @@ export class WorkoutService {
       return result;
     }
 
-    try {
-      const exerciseIds = exercises.map((e) => e.id);
-      let query = this.supabase
-        .from('set_logs')
-        .select('*')
-        .in('exercise_id', exerciseIds)
-        .order('completed_at', { ascending: false })
-        .limit(400);
+    const exerciseIds = exercises.map((e) => e.id);
+    const logsPromise = (async (): Promise<SetLog[]> => {
+      try {
+        let query = this.supabase
+          .from('set_logs')
+          .select('*')
+          .in('exercise_id', exerciseIds)
+          .order('completed_at', { ascending: false })
+          .limit(600);
 
-      if (excludeSessionId) {
-        query = query.neq('session_id', excludeSessionId);
+        if (excludeSessionId) {
+          query = query.neq('session_id', excludeSessionId);
+        }
+
+        const { data, error } = await query;
+        if (error || !data) {
+          return [];
+        }
+        return data as SetLog[];
+      } catch {
+        return [];
       }
+    })();
 
-      const { data, error } = await query;
-      if (error || !data) {
-        return result;
-      }
+    const notesPromise = this.fetchLatestExerciseNotes(exerciseIds, excludeSessionId);
+    const [logs, latestNoteByExercise] = await Promise.all([logsPromise, notesPromise]);
 
-      const logs = data as SetLog[];
-      const logsByExercise = new Map<string, SetLog[]>();
-      const latestSessionByExercise = new Map<string, string>();
+    const logsByKey = new Map<string, SetLog[]>();
+    const latestSessionByKey = new Map<string, string>();
+    const knownVariantsByExercise = new Map<string, string[]>();
 
-      for (const log of logs) {
-        const targetSessionId = latestSessionByExercise.get(log.exercise_id);
-        if (!targetSessionId) {
-          latestSessionByExercise.set(log.exercise_id, log.session_id);
-          logsByExercise.set(log.exercise_id, [log]);
-        } else if (targetSessionId === log.session_id) {
-          const list = logsByExercise.get(log.exercise_id);
-          list?.push(log);
+    for (const log of logs) {
+      const variantName = log.variant_name?.trim() ? log.variant_name.trim() : null;
+      if (variantName) {
+        const list = knownVariantsByExercise.get(log.exercise_id) ?? [];
+        if (!list.some((v) => v.toLowerCase() === variantName.toLowerCase())) {
+          list.push(variantName);
+          knownVariantsByExercise.set(log.exercise_id, list);
         }
       }
 
-      for (const ex of exercises) {
-        const lastSets = (logsByExercise.get(ex.id) ?? []).sort(
-          (a, b) => a.set_number - b.set_number
-        );
-        const lastSessionDate = lastSets[0]?.completed_at ?? null;
-        const readyToIncreaseWeight = evaluateDoubleProgression(
-          lastSets,
+      const key = buildVariantKey(log.exercise_id, variantName);
+      const targetSessionId = latestSessionByKey.get(key);
+      if (!targetSessionId) {
+        latestSessionByKey.set(key, log.session_id);
+        logsByKey.set(key, [log]);
+      } else if (targetSessionId === log.session_id) {
+        logsByKey.get(key)?.push(log);
+      }
+    }
+
+    for (const ex of exercises) {
+      const knownVariants = knownVariantsByExercise.get(ex.id) ?? [];
+      const lastExerciseNote = latestNoteByExercise.get(ex.id) ?? null;
+
+      // Always populate primary key entry (variantName = null)
+      const primarySets = (logsByKey.get(ex.id) ?? []).sort(
+        (a, b) => a.set_number - b.set_number
+      );
+      result.set(ex.id, {
+        exerciseId: ex.id,
+        variantName: null,
+        lastSessionDate: primarySets[0]?.completed_at ?? null,
+        lastSets: primarySets,
+        readyToIncreaseWeight: evaluateDoubleProgression(
+          primarySets,
           ex.target_sets,
           ex.target_reps
-        );
+        ),
+        lastExerciseNote,
+        knownVariants,
+      });
 
-        result.set(ex.id, {
+      // Populate variant-specific entries for each logged variant
+      for (const variant of knownVariants) {
+        const key = buildVariantKey(ex.id, variant);
+        const variantSets = (logsByKey.get(key) ?? []).sort(
+          (a, b) => a.set_number - b.set_number
+        );
+        result.set(key, {
           exerciseId: ex.id,
-          lastSessionDate,
-          lastSets,
-          readyToIncreaseWeight,
+          variantName: variant,
+          lastSessionDate: variantSets[0]?.completed_at ?? null,
+          lastSets: variantSets,
+          readyToIncreaseWeight: evaluateDoubleProgression(
+            variantSets,
+            ex.target_sets,
+            ex.target_reps
+          ),
+          lastExerciseNote,
+          knownVariants,
         });
       }
-    } catch {
-      return result;
     }
 
     return result;
+  }
+
+  async addExerciseVariant(exerciseId: string, variantName: string): Promise<boolean> {
+    const cleaned = variantName.trim().replace(/\s+/g, ' ');
+    if (!cleaned) {
+      return false;
+    }
+
+    let nextVariants: string[] = [];
+    let primaryName = '';
+    this.workouts.update((list) =>
+      list.map((w) => ({
+        ...w,
+        exercises: w.exercises.map((ex) => {
+          if (ex.id !== exerciseId) {
+            return ex;
+          }
+          primaryName = ex.name;
+          nextVariants = getExerciseVariants(ex.name, [
+            ...(ex.variants ?? []),
+            cleaned,
+          ]);
+          return { ...ex, variants: nextVariants };
+        }),
+      }))
+    );
+
+    if (nextVariants.length === 0) {
+      const cached = this.readExerciseVariantsCache()[exerciseId] ?? [];
+      nextVariants = getExerciseVariants(primaryName, [...cached, cleaned]);
+    }
+    this.saveExerciseVariantsCache(exerciseId, nextVariants);
+
+    if (!this.isOnline()) {
+      return false;
+    }
+
+    try {
+      const { error } = await this.supabase
+        .from('exercises')
+        .update({ variants: nextVariants })
+        .eq('id', exerciseId);
+      if (error) {
+        if (isMissingColumnError(error, ['variants'])) {
+          return false;
+        }
+        return false;
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async fetchSessionExerciseLogs(sessionId: string): Promise<SessionExerciseLog[]> {
+    const localMap = new Map<string, SessionExerciseLog>();
+    const allCached = this.readSessionExerciseLogsCache();
+    for (const entry of Object.values(allCached)) {
+      if (entry.session_id === sessionId) {
+        localMap.set(entry.exercise_id, entry);
+      }
+    }
+
+    if (this.isOnline()) {
+      try {
+        const { data, error } = await this.supabase
+          .from('session_exercise_logs')
+          .select('*')
+          .eq('session_id', sessionId);
+
+        if (!error && Array.isArray(data)) {
+          for (const row of data as SessionExerciseLog[]) {
+            const existingLocal = localMap.get(row.exercise_id);
+            if (!existingLocal) {
+              localMap.set(row.exercise_id, row);
+            } else {
+              const dbTs = Date.parse(row.updated_at ?? '') || 0;
+              const localTs = Date.parse(existingLocal.updated_at ?? '') || 0;
+              if (dbTs >= localTs) {
+                localMap.set(row.exercise_id, row);
+              }
+            }
+          }
+        }
+      } catch {
+        // Gracefully fall back to local cache if table doesn't exist yet
+      }
+    }
+
+    return Array.from(localMap.values()).sort(
+      (a, b) => a.execution_order - b.execution_order
+    );
+  }
+
+  async upsertSessionExerciseLog(entry: SessionExerciseLog): Promise<boolean> {
+    const normalized: SessionExerciseLog = {
+      session_id: entry.session_id,
+      exercise_id: entry.exercise_id,
+      execution_order: Math.max(1, Math.round(entry.execution_order || 1)),
+      notes: entry.notes?.trim() ? entry.notes.trim() : null,
+      selected_variant: entry.selected_variant?.trim()
+        ? entry.selected_variant.trim()
+        : null,
+      updated_at: entry.updated_at ?? new Date().toISOString(),
+    };
+
+    this.saveSessionExerciseLogCache(normalized);
+
+    if (!this.isOnline()) {
+      this.enqueueItem({
+        kind: 'upsert_session_exercise_log',
+        payload: normalized,
+        enqueuedAt: normalized.updated_at!,
+      });
+      return false;
+    }
+
+    try {
+      const { error } = await this.supabase
+        .from('session_exercise_logs')
+        .upsert(normalized, { onConflict: 'session_id,exercise_id' });
+
+      if (error) {
+        if (isMissingTableError(error, 'session_exercise_logs')) {
+          return false;
+        }
+        this.enqueueItem({
+          kind: 'upsert_session_exercise_log',
+          payload: normalized,
+          enqueuedAt: normalized.updated_at!,
+        });
+        return false;
+      }
+      return true;
+    } catch {
+      this.enqueueItem({
+        kind: 'upsert_session_exercise_log',
+        payload: normalized,
+        enqueuedAt: normalized.updated_at!,
+      });
+      return false;
+    }
   }
 
   async startOrResumeSession(workoutId: string): Promise<StartSessionResult> {
     const current = this.activeSession();
     if (current && current.workout_id === workoutId && !current.completed_at) {
       this.storeActiveSession(current);
-      const existingLogs = await this.fetchSessionLogs(current.id);
+      const [existingLogs, existingExerciseLogs] = await Promise.all([
+        this.fetchSessionLogs(current.id),
+        this.fetchSessionExerciseLogs(current.id),
+      ]);
       if (existingLogs.length === 0) {
         const refreshed = await this.resetSessionStartTime(current);
-        return { session: refreshed, existingLogs };
+        return { session: refreshed, existingLogs, existingExerciseLogs };
       }
-      return { session: current, existingLogs };
+      return { session: current, existingLogs, existingExerciseLogs };
     }
 
     const storedSessionData = this.readStoredActiveSession();
@@ -369,14 +609,17 @@ export class WorkoutService {
       !storedSessionData.completed_at &&
       (!this.isOnline() || this.hasPendingSessionCreate(storedSessionData.id))
     ) {
-      const existingLogs = await this.fetchSessionLogs(storedSessionData.id);
+      const [existingLogs, existingExerciseLogs] = await Promise.all([
+        this.fetchSessionLogs(storedSessionData.id),
+        this.fetchSessionExerciseLogs(storedSessionData.id),
+      ]);
       const resolvedSession =
         existingLogs.length === 0
           ? await this.resetSessionStartTime(storedSessionData)
           : storedSessionData;
       this.activeSession.set(resolvedSession);
       this.storeActiveSession(resolvedSession);
-      return { session: resolvedSession, existingLogs };
+      return { session: resolvedSession, existingLogs, existingExerciseLogs };
     }
 
     const storedId = storedSessionData?.id ?? this.readStoredSessionId();
@@ -394,14 +637,17 @@ export class WorkoutService {
           !(storedSession as WorkoutSession).completed_at
         ) {
           const session = storedSession as WorkoutSession;
-          const existingLogs = await this.fetchSessionLogs(session.id);
+          const [existingLogs, existingExerciseLogs] = await Promise.all([
+            this.fetchSessionLogs(session.id),
+            this.fetchSessionExerciseLogs(session.id),
+          ]);
           const resolvedSession =
             existingLogs.length === 0
               ? await this.resetSessionStartTime(session)
               : session;
           this.activeSession.set(resolvedSession);
           this.storeActiveSession(resolvedSession);
-          return { session: resolvedSession, existingLogs };
+          return { session: resolvedSession, existingLogs, existingExerciseLogs };
         }
       } catch {
         // Fallback to creating or resuming locally if network check fails
@@ -430,7 +676,7 @@ export class WorkoutService {
       this.activeSession.set(newSession);
       this.storeActiveSession(newSession);
       this.recentSessions.update((list) => [newSession, ...list]);
-      return { session: newSession, existingLogs: [] };
+      return { session: newSession, existingLogs: [], existingExerciseLogs: [] };
     }
 
     try {
@@ -460,7 +706,7 @@ export class WorkoutService {
     this.storeActiveSession(newSession);
     this.recentSessions.update((list) => [newSession, ...list]);
 
-    return { session: newSession, existingLogs: [] };
+    return { session: newSession, existingLogs: [], existingExerciseLogs: [] };
   }
 
   async saveSet(
@@ -472,6 +718,14 @@ export class WorkoutService {
       rpe: payload.rpe ?? null,
       is_warmup: payload.is_warmup ?? false,
       completed_at: payload.completed_at ?? new Date().toISOString(),
+      variant_name: payload.variant_name?.trim()
+        ? payload.variant_name.trim()
+        : null,
+      execution_order:
+        typeof payload.execution_order === 'number' &&
+        Number.isFinite(payload.execution_order)
+          ? Math.max(1, Math.round(payload.execution_order))
+          : null,
     };
 
     const isPendingInsert = Boolean(
@@ -488,12 +742,25 @@ export class WorkoutService {
 
     if (isUpdate && existingLogId) {
       try {
-        const { data, error } = await this.supabase
+        let { data, error } = await this.supabase
           .from('set_logs')
           .update(normalizedPayload)
           .eq('id', existingLogId)
           .select('id')
           .single();
+
+        if (
+          error &&
+          isMissingColumnError(error, ['variant_name', 'execution_order'])
+        ) {
+          const legacyPayload = this.stripExtendedSetColumns(normalizedPayload);
+          ({ data, error } = await this.supabase
+            .from('set_logs')
+            .update(legacyPayload)
+            .eq('id', existingLogId)
+            .select('id')
+            .single());
+        }
 
         if (error || !data) {
           throw error ?? new Error('Aggiornamento serie fallito');
@@ -511,9 +778,19 @@ export class WorkoutService {
     };
 
     try {
-      const { error } = await this.supabase
+      let { error } = await this.supabase
         .from('set_logs')
         .upsert(upsertPayload, { onConflict: 'id', ignoreDuplicates: true });
+
+      if (
+        error &&
+        isMissingColumnError(error, ['variant_name', 'execution_order'])
+      ) {
+        const legacyPayload = this.stripExtendedSetColumns(upsertPayload);
+        ({ error } = await this.supabase
+          .from('set_logs')
+          .upsert(legacyPayload, { onConflict: 'id', ignoreDuplicates: true }));
+      }
 
       if (error) {
         throw error;
@@ -979,19 +1256,39 @@ export class WorkoutService {
                 ? resolvedLogId
                 : undefined),
           };
-          const { error } = await this.supabase
+          let { error } = await this.supabase
             .from('set_logs')
             .upsert(upsertPayload, {
               onConflict: 'id',
               ignoreDuplicates: true,
             });
+          if (
+            error &&
+            isMissingColumnError(error, ['variant_name', 'execution_order'])
+          ) {
+            ({ error } = await this.supabase
+              .from('set_logs')
+              .upsert(this.stripExtendedSetColumns(upsertPayload), {
+                onConflict: 'id',
+                ignoreDuplicates: true,
+              }));
+          }
           return !error;
         }
         case 'update_set': {
-          const { error } = await this.supabase
+          let { error } = await this.supabase
             .from('set_logs')
             .update(item.payload)
             .eq('id', item.logId);
+          if (
+            error &&
+            isMissingColumnError(error, ['variant_name', 'execution_order'])
+          ) {
+            ({ error } = await this.supabase
+              .from('set_logs')
+              .update(this.stripExtendedSetColumns(item.payload))
+              .eq('id', item.logId));
+          }
           return !error;
         }
         case 'delete_set': {
@@ -999,6 +1296,15 @@ export class WorkoutService {
             .from('set_logs')
             .delete()
             .eq('id', item.logId);
+          return !error;
+        }
+        case 'upsert_session_exercise_log': {
+          const { error } = await this.supabase
+            .from('session_exercise_logs')
+            .upsert(item.payload, { onConflict: 'session_id,exercise_id' });
+          if (error && isMissingTableError(error, 'session_exercise_logs')) {
+            return true;
+          }
           return !error;
         }
         case 'complete_session': {
@@ -1328,6 +1634,17 @@ export class WorkoutService {
         );
         break;
       }
+      case 'upsert_session_exercise_log': {
+        queue = queue.filter(
+          (q) =>
+            !(
+              q.kind === 'upsert_session_exercise_log' &&
+              q.payload.session_id === item.payload.session_id &&
+              q.payload.exercise_id === item.payload.exercise_id
+            )
+        );
+        break;
+      }
       case 'complete_session': {
         queue = queue.filter(
           (q) =>
@@ -1587,6 +1904,142 @@ export class WorkoutService {
       localStorage.removeItem(ACTIVE_SESSION_DATA_STORAGE_KEY);
     } catch {
       // Ignore storage errors
+    }
+  }
+
+  private stripExtendedSetColumns(payload: NewSetLog): Omit<NewSetLog, 'variant_name' | 'execution_order'> {
+    const { variant_name: _v, execution_order: _o, ...rest } = payload;
+    return rest;
+  }
+
+  private async fetchLatestExerciseNotes(
+    exerciseIds: readonly string[],
+    excludeSessionId?: string
+  ): Promise<Map<string, string>> {
+    const notesMap = new Map<string, string>();
+    const allCached = Object.values(this.readSessionExerciseLogsCache())
+      .filter(
+        (entry) =>
+          exerciseIds.includes(entry.exercise_id) &&
+          (!excludeSessionId || entry.session_id !== excludeSessionId) &&
+          Boolean(entry.notes?.trim())
+      )
+      .sort((a, b) => (Date.parse(b.updated_at ?? '') || 0) - (Date.parse(a.updated_at ?? '') || 0));
+
+    for (const entry of allCached) {
+      if (!notesMap.has(entry.exercise_id) && entry.notes?.trim()) {
+        notesMap.set(entry.exercise_id, entry.notes.trim());
+      }
+    }
+
+    if (this.isOnline()) {
+      try {
+        let query = this.supabase
+          .from('session_exercise_logs')
+          .select('exercise_id,notes,updated_at,session_id')
+          .in('exercise_id', exerciseIds)
+          .order('updated_at', { ascending: false })
+          .limit(200);
+
+        if (excludeSessionId) {
+          query = query.neq('session_id', excludeSessionId);
+        }
+
+        const { data, error } = await query;
+        if (!error && Array.isArray(data)) {
+          for (const row of data as Array<{
+            exercise_id: string;
+            notes: string | null;
+          }>) {
+            if (!notesMap.has(row.exercise_id) && row.notes?.trim()) {
+              notesMap.set(row.exercise_id, row.notes.trim());
+            }
+          }
+        }
+      } catch {
+        // Gracefully ignore missing table errors
+      }
+    }
+
+    return notesMap;
+  }
+
+  private mergeLocalExerciseVariants(ex: Exercise): Exercise {
+    const localVariants = this.readExerciseVariantsCache()[ex.id];
+    if (!localVariants || localVariants.length === 0) {
+      return {
+        ...ex,
+        variants: getExerciseVariants(ex.name, ex.variants ?? []),
+      };
+    }
+    return {
+      ...ex,
+      variants: getExerciseVariants(ex.name, [
+        ...(ex.variants ?? []),
+        ...localVariants,
+      ]),
+    };
+  }
+
+  private readExerciseVariantsCache(): Record<string, string[]> {
+    if (typeof localStorage === 'undefined') {
+      return {};
+    }
+    try {
+      const raw = localStorage.getItem(EXERCISE_VARIANTS_CACHE_KEY);
+      if (!raw) {
+        return {};
+      }
+      const parsed = JSON.parse(raw) as unknown;
+      return typeof parsed === 'object' && parsed !== null
+        ? (parsed as Record<string, string[]>)
+        : {};
+    } catch {
+      return {};
+    }
+  }
+
+  private saveExerciseVariantsCache(exerciseId: string, variants: string[]): void {
+    if (typeof localStorage === 'undefined') {
+      return;
+    }
+    try {
+      const cache = this.readExerciseVariantsCache();
+      cache[exerciseId] = variants;
+      localStorage.setItem(EXERCISE_VARIANTS_CACHE_KEY, JSON.stringify(cache));
+    } catch {
+      // Ignore quota errors
+    }
+  }
+
+  private readSessionExerciseLogsCache(): Record<string, SessionExerciseLog> {
+    if (typeof localStorage === 'undefined') {
+      return {};
+    }
+    try {
+      const raw = localStorage.getItem(SESSION_EXERCISE_LOGS_CACHE_KEY);
+      if (!raw) {
+        return {};
+      }
+      const parsed = JSON.parse(raw) as unknown;
+      return typeof parsed === 'object' && parsed !== null
+        ? (parsed as Record<string, SessionExerciseLog>)
+        : {};
+    } catch {
+      return {};
+    }
+  }
+
+  private saveSessionExerciseLogCache(entry: SessionExerciseLog): void {
+    if (typeof localStorage === 'undefined') {
+      return;
+    }
+    try {
+      const cache = this.readSessionExerciseLogsCache();
+      cache[`${entry.session_id}::${entry.exercise_id}`] = entry;
+      localStorage.setItem(SESSION_EXERCISE_LOGS_CACHE_KEY, JSON.stringify(cache));
+    } catch {
+      // Ignore quota errors
     }
   }
 }

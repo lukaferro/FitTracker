@@ -9,6 +9,8 @@ import {
 } from '@angular/core';
 import {
   CATEGORY_COLOR_PALETTE,
+  getExerciseVariants,
+  parseExerciseVariants,
   SplitType,
   Workout,
 } from '../../core/models';
@@ -462,6 +464,58 @@ interface SelectableWorkoutDraft extends ImportedWorkoutDraft {
                       class="min-h-10 rounded-sm border border-outline-variant bg-surface-container px-2 text-center font-mono text-[12px] font-bold text-on-surface tabular-nums outline-none focus:border-primary"
                     />
                   </div>
+
+                  <!-- Recognized / Editable Variants (#5) -->
+                  <div class="mt-2.5 flex flex-col gap-1.5 border-t border-outline-variant/50 pt-2">
+                    <div class="flex items-center justify-between gap-2">
+                      <span class="font-mono text-[10px] font-semibold tracking-wider text-on-surface-variant uppercase">
+                        {{ i18n.t('import.variantsLabel') }} ({{ ex.variants.length }})
+                      </span>
+                      <div class="flex items-center gap-1.5">
+                        @if (canSplitNameIntoVariants(ex.name)) {
+                          <button
+                            type="button"
+                            (click)="splitExerciseName(ex.localId)"
+                            class="spring-interact rounded-sm border border-secondary/50 bg-secondary-container/50 px-2 py-0.5 font-mono text-[10px] font-bold text-secondary uppercase"
+                          >
+                            Dividi
+                          </button>
+                        }
+                        <button
+                          type="button"
+                          (click)="addVariantToExercise(ex.localId)"
+                          class="spring-interact rounded-sm border border-primary/40 bg-primary-container/40 px-2 py-0.5 font-mono text-[10px] font-bold text-primary uppercase"
+                        >
+                          {{ i18n.t('import.addVariant') }}
+                        </button>
+                      </div>
+                    </div>
+
+                    @if (ex.variants.length > 0) {
+                      <div class="flex flex-col gap-1.5">
+                        @for (variant of ex.variants; track $index; let vIdx = $index) {
+                          <div class="flex items-center gap-1.5">
+                            <span class="font-mono text-[10px] text-secondary">ALT</span>
+                            <input
+                              type="text"
+                              [value]="variant"
+                              (input)="updateVariantInExercise(ex.localId, vIdx, $event)"
+                              [placeholder]="i18n.t('import.variantPlaceholder')"
+                              class="min-h-9 flex-1 rounded-sm border border-outline-variant/80 bg-surface-container px-2 font-body text-[12px] text-on-surface outline-none focus:border-primary"
+                            />
+                            <button
+                              type="button"
+                              (click)="removeVariantFromExercise(ex.localId, vIdx)"
+                              aria-label="Rimuovi variante"
+                              class="spring-interact flex min-h-9 min-w-9 items-center justify-center rounded-sm border border-error/40 bg-on-error/40 font-mono text-[10px] font-bold text-error"
+                            >
+                              ✕
+                            </button>
+                          </div>
+                        }
+                      </div>
+                    }
+                  </div>
                 </div>
               }
             </div>
@@ -752,6 +806,82 @@ export class SmartImportModalComponent {
     }));
   }
 
+  protected canSplitNameIntoVariants(name: string): boolean {
+    return parseExerciseVariants(name).variants.length > 0;
+  }
+
+  protected splitExerciseName(localId: string): void {
+    this.updateActiveDraft((d) => ({
+      ...d,
+      exercises: d.exercises.map((ex) => {
+        if (ex.localId !== localId) {
+          return ex;
+        }
+        const parsed = parseExerciseVariants(ex.name);
+        if (parsed.variants.length === 0) {
+          return ex;
+        }
+        return {
+          ...ex,
+          name: parsed.primaryName,
+          muscle_group:
+            !ex.muscle_group || ex.muscle_group === 'Generale'
+              ? this.importService.inferMuscleGroup(parsed.primaryName)
+              : ex.muscle_group,
+          variants: getExerciseVariants(parsed.primaryName, [
+            ...ex.variants,
+            ...parsed.variants,
+          ]),
+        };
+      }),
+    }));
+  }
+
+  protected addVariantToExercise(localId: string): void {
+    this.updateActiveDraft((d) => ({
+      ...d,
+      exercises: d.exercises.map((ex) =>
+        ex.localId === localId
+          ? { ...ex, variants: [...ex.variants, ''] }
+          : ex
+      ),
+    }));
+  }
+
+  protected updateVariantInExercise(
+    localId: string,
+    variantIndex: number,
+    event: Event
+  ): void {
+    const value = (event.target as HTMLInputElement).value;
+    this.updateActiveDraft((d) => ({
+      ...d,
+      exercises: d.exercises.map((ex) => {
+        if (ex.localId !== localId) {
+          return ex;
+        }
+        const nextVariants = ex.variants.map((v, i) =>
+          i === variantIndex ? value : v
+        );
+        return { ...ex, variants: nextVariants };
+      }),
+    }));
+  }
+
+  protected removeVariantFromExercise(
+    localId: string,
+    variantIndex: number
+  ): void {
+    this.updateActiveDraft((d) => ({
+      ...d,
+      exercises: d.exercises.map((ex) =>
+        ex.localId === localId
+          ? { ...ex, variants: ex.variants.filter((_, i) => i !== variantIndex) }
+          : ex
+      ),
+    }));
+  }
+
   protected async saveWorkout(): Promise<void> {
     if (this.isSaving() || this.isAnalyzing()) {
       return;
@@ -808,7 +938,7 @@ export class SmartImportModalComponent {
         selected: true,
         exercises:
           d.exercises.length > 0
-            ? d.exercises
+            ? d.exercises.map((ex) => ({ ...ex, variants: ex.variants ?? [] }))
             : [this.importService.createEmptyExercise(1)],
       });
     }

@@ -2,6 +2,8 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
+  DestroyRef,
+  effect,
   inject,
   input,
   output,
@@ -12,6 +14,7 @@ import {
   Exercise,
   ExerciseHistorySummary,
   formatRestTime,
+  normalizeVariantName,
 } from '../../core/models';
 import { I18nService } from '../shared/i18n.service';
 
@@ -21,12 +24,18 @@ export interface SetFieldChangeEvent {
   reps: number | null;
 }
 
+export interface AdHocVariantEvent {
+  name: string;
+  saveToPlan: boolean;
+}
+
 @Component({
   selector: 'app-exercise-card',
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <article
-      class="w-full rounded-md border bg-surface-container/80 p-4 shadow-[0_12px_32px_rgba(0,0,0,0.55)] backdrop-blur-md transition-colors duration-200"
+      class="relative w-full rounded-md border bg-surface-container/80 p-4 shadow-[0_12px_32px_rgba(0,0,0,0.55)] backdrop-blur-md transition-colors duration-200"
+      [class.exercise-clear-burst]="isCelebrating()"
       [class]="
         allTargetSetsDone()
           ? 'border-tertiary/60 border-t-tertiary'
@@ -35,9 +44,22 @@ export interface SetFieldChangeEvent {
             : 'border-outline-variant/80 border-t-primary/60'
       "
     >
+      <!-- Non-blocking Exercise Completion Celebration Badge (#2) -->
+      @if (isCelebrating()) {
+        <div
+          aria-live="polite"
+          class="wave-clear-badge pointer-events-none absolute top-3 left-1/2 z-20 inline-flex items-center gap-1.5 rounded-sm border border-tertiary bg-surface-container/95 px-3 py-1 font-label text-[11px] font-bold tracking-wider text-tertiary uppercase shadow-[0_0_24px_rgba(16,185,129,0.65)]"
+        >
+          <span class="material-symbols-outlined text-[15px]" aria-hidden="true">
+            star
+          </span>
+          <span>{{ i18n.t('workout.waveClear') }} · +{{ waveXp() }} XP</span>
+        </div>
+      }
+
       <!-- Exercise Header -->
-      <header class="flex items-start justify-between gap-3">
-        <div class="flex min-w-0 flex-col gap-1">
+      <header class="flex items-start justify-between gap-2">
+        <div class="flex min-w-0 flex-1 flex-col gap-1">
           <span
             class="font-mono text-[12px] font-semibold tracking-wider uppercase"
             [class]="
@@ -51,7 +73,7 @@ export interface SetFieldChangeEvent {
             {{ i18n.t('workout.wave') }} {{ paddedWave() }} · {{ exercise().muscle_group }}
           </span>
           <h2 class="font-headline text-[18px] leading-6 font-bold text-on-surface">
-            {{ exercise().name }}
+            {{ activeDisplayName() }}
           </h2>
         </div>
 
@@ -73,6 +95,143 @@ export interface SetFieldChangeEvent {
         </div>
       </header>
 
+      <!-- Action Strip: Reorder (#13) & Exercise Note Toggle (#7) -->
+      <div class="mt-2.5 flex items-center justify-between gap-2">
+        <div class="flex items-center gap-1">
+          <button
+            type="button"
+            [disabled]="!canMoveUp()"
+            (click)="moveUp.emit()"
+            [attr.aria-label]="i18n.t('workout.moveUp')"
+            class="spring-interact inline-flex min-h-10 min-w-10 items-center justify-center rounded-sm border border-outline-variant/80 bg-surface-container-low/80 text-on-surface-variant hover:border-primary hover:text-primary disabled:opacity-35"
+          >
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">
+              arrow_upward
+            </span>
+          </button>
+          <button
+            type="button"
+            [disabled]="!canMoveDown()"
+            (click)="moveDown.emit()"
+            [attr.aria-label]="i18n.t('workout.moveDown')"
+            class="spring-interact inline-flex min-h-10 min-w-10 items-center justify-center rounded-sm border border-outline-variant/80 bg-surface-container-low/80 text-on-surface-variant hover:border-primary hover:text-primary disabled:opacity-35"
+          >
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">
+              arrow_downward
+            </span>
+          </button>
+        </div>
+
+        <button
+          type="button"
+          (click)="noteEditorOpen.set(!noteEditorOpen())"
+          [attr.aria-expanded]="noteEditorOpen()"
+          class="spring-interact inline-flex min-h-10 items-center gap-1.5 rounded-sm border px-3 font-mono text-[11px] font-semibold uppercase"
+          [class]="
+            noteEditorOpen() || hasSessionNote()
+              ? 'border-secondary/60 bg-secondary-container/40 text-secondary'
+              : 'border-outline-variant/80 bg-surface-container-low/80 text-on-surface-variant hover:border-primary hover:text-primary'
+          "
+        >
+          <span class="material-symbols-outlined text-[15px]" aria-hidden="true">
+            edit_note
+          </span>
+          <span>{{ i18n.t('workout.exerciseNoteBtn') }}</span>
+          @if (hasSessionNote()) {
+            <span class="h-1.5 w-1.5 rounded-full bg-secondary"></span>
+          }
+        </button>
+      </div>
+
+      <!-- Variant Selector & Quick Ad-Hoc Variant Form (#4 & #12) -->
+      <div class="mt-2.5 flex flex-col gap-2">
+        <div class="flex flex-wrap items-center gap-1.5">
+          @if (allVariantOptions().length > 0) {
+            <span class="font-mono text-[10px] font-semibold tracking-wider text-on-surface-variant uppercase">
+              {{ i18n.t('workout.variantLabel') }}:
+            </span>
+            <button
+              type="button"
+              (click)="selectVariant(null)"
+              class="spring-interact min-h-9 rounded-sm border px-2.5 font-body text-[12px] font-bold"
+              [class]="
+                activeNormalizedVariant() === null
+                  ? 'border-primary bg-primary-container text-primary'
+                  : 'border-outline-variant/80 bg-surface-container-low text-on-surface-variant hover:border-primary'
+              "
+            >
+              {{ exercise().name }}
+            </button>
+            @for (variant of allVariantOptions(); track variant) {
+              @let isSelected = isVariantSelected(variant);
+              <button
+                type="button"
+                (click)="selectVariant(variant)"
+                class="spring-interact min-h-9 rounded-sm border px-2.5 font-body text-[12px] font-bold"
+                [class]="
+                  isSelected
+                    ? 'border-secondary bg-secondary-container/80 text-secondary'
+                    : 'border-outline-variant/80 bg-surface-container-low text-on-surface-variant hover:border-secondary'
+                "
+              >
+                {{ variant }}
+              </button>
+            }
+          }
+
+          <button
+            type="button"
+            (click)="toggleAdHocVariantForm()"
+            class="spring-interact min-h-9 rounded-sm border border-dashed border-primary/50 bg-surface-container-low/70 px-2.5 font-mono text-[11px] font-semibold text-primary uppercase hover:border-primary"
+          >
+            {{ i18n.t('workout.addVariant') }}
+          </button>
+        </div>
+
+        @if (showAdHocVariantForm()) {
+          <div
+            class="flex flex-col gap-2 rounded-sm border border-primary/40 bg-surface-container-low/95 p-2.5"
+          >
+            <input
+              type="text"
+              [value]="adHocVariantInput()"
+              (input)="onAdHocInput($event)"
+              [placeholder]="i18n.t('workout.variantPlaceholder')"
+              class="min-h-11 w-full rounded-sm border border-outline-variant bg-surface-container px-2.5 font-body text-[13px] text-on-surface placeholder-outline outline-none focus:border-primary"
+            />
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <label class="flex cursor-pointer items-center gap-2 font-body text-[12px] text-on-surface-variant">
+                <input
+                  type="checkbox"
+                  [checked]="saveAdHocToPlan()"
+                  (change)="onSaveToPlanToggle($event)"
+                  class="h-4 w-4 accent-cyan-400"
+                />
+                <span>{{ i18n.t('workout.saveVariantToPlan') }}</span>
+              </label>
+
+              <div class="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  (click)="cancelAdHocVariant()"
+                  class="spring-interact min-h-9 rounded-sm border border-outline-variant bg-surface-container px-2.5 font-mono text-[10px] font-bold text-on-surface-variant uppercase"
+                >
+                  {{ i18n.t('char.cancel') }}
+                </button>
+                <button
+                  type="button"
+                  [disabled]="!adHocVariantInput().trim()"
+                  (click)="submitAdHocVariant()"
+                  class="spring-interact min-h-9 rounded-sm bg-primary px-3 font-mono text-[10px] font-bold text-on-primary uppercase disabled:opacity-50"
+                >
+                  {{ i18n.t('workout.applyVariant') }}
+                </button>
+              </div>
+            </div>
+          </div>
+        }
+      </div>
+
       <!-- Level Up / Double Progression Neon Badge -->
       @if (history()?.readyToIncreaseWeight) {
         <div
@@ -85,7 +244,7 @@ export interface SetFieldChangeEvent {
         </div>
       }
 
-      <!-- Technical Notes -->
+      <!-- Technical Plan Notes -->
       @if (exercise().notes; as notes) {
         <button
           type="button"
@@ -102,6 +261,34 @@ export interface SetFieldChangeEvent {
         </button>
       }
 
+      <!-- Previous Session Exercise Note Callout (#7) -->
+      @if (history()?.lastExerciseNote; as prevNote) {
+        <div
+          class="mt-2 flex items-start gap-2 rounded-sm border border-secondary/35 bg-secondary-container/20 px-3 py-1.5 text-[12px] text-on-secondary-container"
+        >
+          <span class="material-symbols-outlined mt-0.5 shrink-0 text-[14px] text-secondary" aria-hidden="true">
+            history_edu
+          </span>
+          <span class="line-clamp-2">
+            <strong class="font-mono text-[10px] tracking-wider uppercase">{{ i18n.t('workout.lastNotePrefix') }}:</strong>
+            {{ prevNote }}
+          </span>
+        </div>
+      }
+
+      <!-- Current Session Per-Exercise Note Editor (#7) -->
+      @if (noteEditorOpen()) {
+        <div class="mt-2 rounded-sm border border-secondary/45 bg-surface-container-low/95 p-2.5">
+          <textarea
+            rows="2"
+            [value]="sessionNote()"
+            (input)="onSessionNoteInput($event)"
+            [placeholder]="i18n.t('workout.exerciseNotePlaceholder')"
+            class="w-full rounded-sm border border-outline-variant bg-surface-container p-2 font-body text-[13px] text-on-surface placeholder-outline outline-none focus:border-secondary"
+          ></textarea>
+        </div>
+      }
+
       <!-- Table Column Headers -->
       <div
         class="mt-4 grid grid-cols-12 items-center gap-1.5 px-1 font-mono text-[11px] font-semibold tracking-wider text-on-surface-variant uppercase"
@@ -116,132 +303,174 @@ export interface SetFieldChangeEvent {
       <!-- Set Rows -->
       <div class="mt-2 flex flex-col gap-2">
         @for (row of sets(); track row.localId) {
-          <div
-            class="relative grid grid-cols-12 items-center gap-1.5 overflow-hidden rounded-sm border p-1 transition-colors duration-150"
-            [class.arcade-row-flash]="row.completed"
-            [class]="
-              row.completed
-                ? 'border-tertiary/50 bg-tertiary-container/35'
-                : 'border-outline-variant/60 bg-surface-container-low/50'
-            "
-          >
-            <!-- Arcade Laser Wave Sweep on Completion -->
-            @if (row.completed) {
-              <span
-                aria-hidden="true"
-                class="laser-wave-sweep pointer-events-none absolute inset-0"
-              ></span>
-            }
-
-            <!-- Set Number / Warmup Toggle -->
-            <button
-              type="button"
-              (click)="warmupToggled.emit(row.localId)"
-              title="Tocca per segnare riscaldamento"
-              class="spring-interact relative col-span-2 flex min-h-12 items-center justify-center rounded-sm font-mono text-[14px] font-bold tabular-nums"
+          <div class="flex flex-col gap-1">
+            <div
+              class="relative grid grid-cols-12 items-center gap-1.5 overflow-hidden rounded-sm border p-1 transition-colors duration-150"
+              [class.arcade-row-flash]="row.completed"
               [class]="
-                row.isWarmup
-                  ? 'bg-secondary-container/70 text-secondary'
-                  : row.completed
-                    ? 'text-tertiary'
-                    : 'text-on-surface-variant'
+                row.completed
+                  ? 'border-tertiary/50 bg-tertiary-container/35'
+                  : 'border-outline-variant/60 bg-surface-container-low/50'
               "
             >
-              @if (row.isWarmup) {
-                W
-              } @else {
-                {{ paddedSet(row.setNumber) }}
+              <!-- Arcade Laser Wave Sweep on Completion -->
+              @if (row.completed) {
+                <span
+                  aria-hidden="true"
+                  class="laser-wave-sweep pointer-events-none absolute inset-0"
+                ></span>
               }
-            </button>
 
-            <!-- Previous Session Reference -->
-            <div
-              class="relative col-span-2 text-center font-mono text-[11px] font-medium text-on-surface-variant tabular-nums"
-            >
-              @if (row.previousWeightKg !== null && row.previousReps !== null) {
-                <span>{{ row.previousWeightKg }}×{{ row.previousReps }}</span>
-              } @else {
-                <span class="text-outline">—</span>
-              }
-            </div>
-
-            <!-- Weight Input -->
-            <div class="relative col-span-3">
-              <input
-                type="number"
-                inputmode="decimal"
-                step="0.5"
-                min="0"
-                placeholder="0"
-                [attr.aria-label]="'Set ' + row.setNumber + ' weight in kg'"
-                [value]="row.weightKg ?? ''"
-                (input)="onWeightInput(row, $event)"
-                class="min-h-12 w-full rounded-sm border bg-surface-container-low/95 px-1.5 text-center font-mono text-[16px] font-bold text-on-surface tabular-nums focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none"
-                [class]="
-                  row.completed
-                    ? 'border-tertiary/40'
-                    : 'border-outline-variant/80'
-                "
-              />
-            </div>
-
-            <!-- Reps Input -->
-            <div class="relative col-span-3">
-              <input
-                type="number"
-                inputmode="numeric"
-                min="0"
-                placeholder="0"
-                [attr.aria-label]="'Set ' + row.setNumber + ' reps'"
-                [value]="row.reps ?? ''"
-                (input)="onRepsInput(row, $event)"
-                class="min-h-12 w-full rounded-sm border bg-surface-container-low/95 px-1.5 text-center font-mono text-[16px] font-bold text-on-surface tabular-nums focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none"
-                [class]="
-                  row.completed
-                    ? 'border-tertiary/40'
-                    : 'border-outline-variant/80'
-                "
-              />
-            </div>
-
-            <!-- 8-bit Pixel-Art Emerald Checkmark Toggle -->
-            <div class="relative col-span-2 flex justify-end">
+              <!-- Set Number / Warmup Toggle -->
               <button
                 type="button"
-                (click)="setToggled.emit(row.localId)"
-                [attr.aria-pressed]="row.completed"
-                [attr.aria-label]="
-                  row.completed ? 'Serie completata' : 'Segna serie completata'
-                "
-                class="spring-interact relative inline-flex min-h-12 min-w-12 items-center justify-center rounded-sm border"
+                (click)="warmupToggled.emit(row.localId)"
+                title="Tocca per segnare riscaldamento"
+                class="spring-interact relative col-span-2 flex min-h-12 items-center justify-center rounded-sm font-mono text-[14px] font-bold tabular-nums"
                 [class]="
-                  row.completed
-                    ? 'border-tertiary bg-tertiary-container text-tertiary shadow-[0_0_16px_rgba(16,185,129,0.5)]'
-                    : 'border-outline bg-surface-container-low text-on-surface-variant hover:border-tertiary hover:text-tertiary'
+                  row.isWarmup
+                    ? 'bg-secondary-container/70 text-secondary'
+                    : row.completed
+                      ? 'text-tertiary'
+                      : 'text-on-surface-variant'
                 "
               >
-                <svg
-                  class="h-6 w-6"
-                  viewBox="0 0 16 16"
-                  fill="currentColor"
-                  aria-hidden="true"
-                >
-                  <rect x="2" y="8" width="2" height="2"></rect>
-                  <rect x="4" y="10" width="2" height="2"></rect>
-                  <rect x="6" y="10" width="2" height="2"></rect>
-                  <rect x="8" y="8" width="2" height="2"></rect>
-                  <rect x="10" y="6" width="2" height="2"></rect>
-                  <rect x="12" y="4" width="2" height="2"></rect>
-                </svg>
-
-                @if (row.syncStatus === 'pending') {
-                  <span
-                    title="In attesa di sincronizzazione"
-                    class="absolute top-1 right-1 h-2 w-2 rounded-full bg-secondary shadow-[0_0_8px_#F59E0B]"
-                  ></span>
+                @if (row.isWarmup) {
+                  W
+                } @else {
+                  {{ paddedSet(row.setNumber) }}
                 }
               </button>
+
+              <!-- Previous Session Reference -->
+              <div
+                class="relative col-span-2 text-center font-mono text-[11px] font-medium text-on-surface-variant tabular-nums"
+              >
+                @if (row.previousWeightKg !== null && row.previousReps !== null) {
+                  <span>{{ row.previousWeightKg }}×{{ row.previousReps }}</span>
+                } @else {
+                  <span class="text-outline">—</span>
+                }
+              </div>
+
+              <!-- Weight Input -->
+              <div class="relative col-span-3">
+                <input
+                  type="number"
+                  inputmode="decimal"
+                  step="0.5"
+                  min="0"
+                  placeholder="0"
+                  [attr.aria-label]="'Set ' + row.setNumber + ' weight in kg'"
+                  [value]="row.weightKg ?? ''"
+                  (input)="onWeightInput(row, $event)"
+                  class="min-h-12 w-full rounded-sm border bg-surface-container-low/95 px-1.5 text-center font-mono text-[16px] font-bold text-on-surface tabular-nums focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none"
+                  [class]="
+                    row.completed
+                      ? 'border-tertiary/40'
+                      : 'border-outline-variant/80'
+                  "
+                />
+              </div>
+
+              <!-- Reps Input -->
+              <div class="relative col-span-3">
+                <input
+                  type="number"
+                  inputmode="numeric"
+                  min="0"
+                  placeholder="0"
+                  [attr.aria-label]="'Set ' + row.setNumber + ' reps'"
+                  [value]="row.reps ?? ''"
+                  (input)="onRepsInput(row, $event)"
+                  class="min-h-12 w-full rounded-sm border bg-surface-container-low/95 px-1.5 text-center font-mono text-[16px] font-bold text-on-surface tabular-nums focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none"
+                  [class]="
+                    row.completed
+                      ? 'border-tertiary/40'
+                      : 'border-outline-variant/80'
+                  "
+                />
+              </div>
+
+              <!-- 8-bit Pixel-Art Emerald Checkmark Toggle -->
+              <div class="relative col-span-2 flex justify-end">
+                <button
+                  type="button"
+                  (click)="setToggled.emit(row.localId)"
+                  [attr.aria-pressed]="row.completed"
+                  [attr.aria-label]="
+                    row.completed ? 'Serie completata' : 'Segna serie completata'
+                  "
+                  class="spring-interact relative inline-flex min-h-12 min-w-12 items-center justify-center rounded-sm border"
+                  [class]="
+                    row.completed
+                      ? 'border-tertiary bg-tertiary-container text-tertiary shadow-[0_0_16px_rgba(16,185,129,0.5)]'
+                      : 'border-outline bg-surface-container-low text-on-surface-variant hover:border-tertiary hover:text-tertiary'
+                  "
+                >
+                  <svg
+                    class="h-6 w-6"
+                    viewBox="0 0 16 16"
+                    fill="currentColor"
+                    aria-hidden="true"
+                  >
+                    <rect x="2" y="8" width="2" height="2"></rect>
+                    <rect x="4" y="10" width="2" height="2"></rect>
+                    <rect x="6" y="10" width="2" height="2"></rect>
+                    <rect x="8" y="8" width="2" height="2"></rect>
+                    <rect x="10" y="6" width="2" height="2"></rect>
+                    <rect x="12" y="4" width="2" height="2"></rect>
+                  </svg>
+
+                  @if (row.syncStatus === 'pending') {
+                    <span
+                      title="In attesa di sincronizzazione"
+                      class="absolute top-1 right-1 h-2 w-2 rounded-full bg-secondary shadow-[0_0_8px_#F59E0B]"
+                    ></span>
+                  }
+                </button>
+              </div>
             </div>
+
+            <!-- Next-Set Rule-Based Suggestion Hint (#3) -->
+            @if (!row.completed && row.suggestion; as sug) {
+              <div
+                class="flex items-center justify-between gap-2 rounded-sm border px-2.5 py-1.5"
+                [class]="
+                  sug.action === 'increase_weight'
+                    ? 'border-tertiary/50 bg-tertiary-container/25 text-tertiary'
+                    : sug.action === 'reduce_weight'
+                      ? 'border-secondary/50 bg-secondary-container/25 text-secondary'
+                      : 'border-primary/40 bg-primary-container/20 text-primary'
+                "
+              >
+                <div class="flex min-w-0 items-center gap-1.5">
+                  <span class="material-symbols-outlined shrink-0 text-[14px]" aria-hidden="true">
+                    {{
+                      sug.action === 'increase_weight'
+                        ? 'trending_up'
+                        : sug.action === 'reduce_weight'
+                          ? 'trending_down'
+                          : 'tips_and_updates'
+                    }}
+                  </span>
+                  <span class="truncate font-body text-[11px] leading-tight">
+                    <strong class="font-mono text-[10px] uppercase">{{ i18n.t('workout.nextSuggestion') }} {{ sug.weightKg }}×{{ sug.reps }}:</strong>
+                    {{ i18n.lang() === 'en' ? sug.reasonEn : sug.reasonIt }}
+                  </span>
+                </div>
+
+                @if (row.weightKg !== sug.weightKg || row.reps !== sug.reps) {
+                  <button
+                    type="button"
+                    (click)="suggestionApplied.emit(row.localId)"
+                    class="spring-interact shrink-0 rounded-sm border border-current px-2 py-0.5 font-mono text-[10px] font-bold uppercase"
+                  >
+                    {{ i18n.t('workout.applySuggestion') }}
+                  </button>
+                }
+              </div>
+            }
           </div>
         }
       </div>
@@ -275,22 +504,74 @@ export interface SetFieldChangeEvent {
 })
 export class ExerciseCardComponent {
   protected readonly i18n = inject(I18nService);
+  private readonly destroyRef = inject(DestroyRef);
 
   readonly exercise = input.required<Exercise>();
   readonly sets = input.required<ActiveSetRow[]>();
   readonly history = input<ExerciseHistorySummary | undefined>(undefined);
   readonly waveIndex = input<number>(1);
+  readonly selectedVariant = input<string | null>(null);
+  readonly availableVariants = input<string[]>([]);
+  readonly sessionNote = input<string>('');
+  readonly canMoveUp = input<boolean>(false);
+  readonly canMoveDown = input<boolean>(false);
+  readonly completionPulse = input<number>(0);
 
   readonly fieldChanged = output<SetFieldChangeEvent>();
   readonly setToggled = output<string>();
   readonly warmupToggled = output<string>();
   readonly setAdded = output<string>();
   readonly lastSetRemoved = output<string>();
+  readonly variantSelected = output<string | null>();
+  readonly adHocVariantAdded = output<AdHocVariantEvent>();
+  readonly sessionNoteChanged = output<string>();
+  readonly moveUp = output<void>();
+  readonly moveDown = output<void>();
+  readonly suggestionApplied = output<string>();
 
   protected readonly notesExpanded = signal(false);
+  protected readonly noteEditorOpen = signal(false);
+  protected readonly showAdHocVariantForm = signal(false);
+  protected readonly adHocVariantInput = signal('');
+  protected readonly saveAdHocToPlan = signal(false);
+  protected readonly isCelebrating = signal(false);
+
+  private lastSeenPulse = 0;
+  private celebrateTimeout: ReturnType<typeof setTimeout> | null = null;
 
   protected readonly paddedWave = computed(() =>
     String(this.waveIndex()).padStart(2, '0')
+  );
+
+  protected readonly activeNormalizedVariant = computed(() =>
+    normalizeVariantName(this.exercise().name, this.selectedVariant())
+  );
+
+  protected readonly activeDisplayName = computed(
+    () => this.activeNormalizedVariant() ?? this.exercise().name
+  );
+
+  protected readonly allVariantOptions = computed(() => {
+    const primaryLower = this.exercise().name.trim().toLowerCase();
+    const seen = new Set<string>([primaryLower]);
+    const list: string[] = [];
+    for (const raw of this.availableVariants()) {
+      const cleaned = raw.trim().replace(/\s+/g, ' ');
+      if (!cleaned) {
+        continue;
+      }
+      const key = cleaned.toLowerCase();
+      if (seen.has(key)) {
+        continue;
+      }
+      seen.add(key);
+      list.push(cleaned);
+    }
+    return list;
+  });
+
+  protected readonly hasSessionNote = computed(
+    () => this.sessionNote().trim().length > 0
   );
 
   protected readonly completedWorkingCount = computed(
@@ -301,10 +582,30 @@ export class ExerciseCardComponent {
     () => this.completedWorkingCount() >= this.exercise().target_sets
   );
 
+  protected readonly waveXp = computed(() =>
+    Math.max(15, this.exercise().target_sets * 10)
+  );
+
   protected readonly canRemoveExtraSet = computed(() => {
     const rows = this.sets();
     return rows.length > 1 && !rows[rows.length - 1].completed;
   });
+
+  constructor() {
+    this.destroyRef.onDestroy(() => {
+      if (this.celebrateTimeout !== null) {
+        clearTimeout(this.celebrateTimeout);
+      }
+    });
+
+    effect(() => {
+      const pulse = this.completionPulse();
+      if (pulse > 0 && pulse !== this.lastSeenPulse) {
+        this.lastSeenPulse = pulse;
+        this.triggerCelebration();
+      }
+    });
+  }
 
   protected paddedSet(num: number): string {
     return String(num).padStart(2, '0');
@@ -312,6 +613,49 @@ export class ExerciseCardComponent {
 
   protected formatRest(seconds: number): string {
     return formatRestTime(seconds);
+  }
+
+  protected isVariantSelected(variant: string): boolean {
+    const active = this.activeNormalizedVariant();
+    return active !== null && active.toLowerCase() === variant.trim().toLowerCase();
+  }
+
+  protected selectVariant(variant: string | null): void {
+    this.variantSelected.emit(variant);
+  }
+
+  protected toggleAdHocVariantForm(): void {
+    this.showAdHocVariantForm.update((open) => !open);
+  }
+
+  protected onAdHocInput(event: Event): void {
+    this.adHocVariantInput.set((event.target as HTMLInputElement).value);
+  }
+
+  protected onSaveToPlanToggle(event: Event): void {
+    this.saveAdHocToPlan.set((event.target as HTMLInputElement).checked);
+  }
+
+  protected cancelAdHocVariant(): void {
+    this.adHocVariantInput.set('');
+    this.saveAdHocToPlan.set(false);
+    this.showAdHocVariantForm.set(false);
+  }
+
+  protected submitAdHocVariant(): void {
+    const name = this.adHocVariantInput().trim().replace(/\s+/g, ' ');
+    if (!name) {
+      return;
+    }
+    this.adHocVariantAdded.emit({
+      name,
+      saveToPlan: this.saveAdHocToPlan(),
+    });
+    this.cancelAdHocVariant();
+  }
+
+  protected onSessionNoteInput(event: Event): void {
+    this.sessionNoteChanged.emit((event.target as HTMLTextAreaElement).value);
   }
 
   protected onWeightInput(row: ActiveSetRow, event: Event): void {
@@ -336,5 +680,26 @@ export class ExerciseCardComponent {
       weightKg: row.weightKg,
       reps,
     });
+  }
+
+  private triggerCelebration(): void {
+    if (this.celebrateTimeout !== null) {
+      clearTimeout(this.celebrateTimeout);
+    }
+    this.isCelebrating.set(true);
+    if (
+      typeof navigator !== 'undefined' &&
+      typeof navigator.vibrate === 'function'
+    ) {
+      try {
+        navigator.vibrate([35, 45, 70]);
+      } catch {
+        // Ignore vibration permission errors
+      }
+    }
+    this.celebrateTimeout = setTimeout(() => {
+      this.isCelebrating.set(false);
+      this.celebrateTimeout = null;
+    }, 1150);
   }
 }

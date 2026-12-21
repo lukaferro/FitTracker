@@ -4,7 +4,11 @@ import type { Session } from '@supabase/supabase-js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthService } from './auth.service';
 import { SupabaseService } from './supabase.service';
-import { WorkoutService } from './workout.service';
+import {
+  EXERCISE_VARIANTS_CACHE_KEY,
+  SESSION_EXERCISE_LOGS_CACHE_KEY,
+  WorkoutService,
+} from './workout.service';
 
 const OFFLINE_QUEUE_KEY = 'fittracker_offline_queue';
 const WORKOUTS_CACHE_KEY = 'fittracker_workouts_cache_v1';
@@ -19,6 +23,8 @@ function clearWorkoutStorage(): void {
   localStorage.removeItem(WORKOUTS_CACHE_KEY);
   localStorage.removeItem(ACTIVE_SESSION_ID_KEY);
   localStorage.removeItem(ACTIVE_SESSION_DATA_KEY);
+  localStorage.removeItem(EXERCISE_VARIANTS_CACHE_KEY);
+  localStorage.removeItem(SESSION_EXERCISE_LOGS_CACHE_KEY);
 }
 
 describe('WorkoutService offline sync queue & local cache', () => {
@@ -416,5 +422,44 @@ describe('WorkoutService offline sync queue & local cache', () => {
     expect(service.workouts()).toEqual([]);
     expect(service.pendingSyncCount()).toBe(1);
     expect(localStorage.getItem(OFFLINE_QUEUE_KEY)).toBe(queueBeforeLogout);
+  });
+
+  it('queues and deduplicates upsert_session_exercise_log offline and flushes variant/order/note data', async () => {
+    const service = TestBed.inject(WorkoutService);
+    service.isOnline.set(false);
+
+    await service.upsertSessionExerciseLog({
+      session_id: 'sess-meta-1',
+      exercise_id: 'ex-1',
+      execution_order: 2,
+      notes: 'Prima nota',
+      selected_variant: 'Alzate cavi',
+    });
+    await service.upsertSessionExerciseLog({
+      session_id: 'sess-meta-1',
+      exercise_id: 'ex-1',
+      execution_order: 1,
+      notes: 'Nota aggiornata',
+      selected_variant: 'Alzate manubri',
+    });
+
+    expect(service.pendingSyncCount()).toBe(1);
+
+    service.isOnline.set(true);
+    await service.flushOfflineQueue();
+
+    expect(upsertMock).toHaveBeenCalledTimes(1);
+    expect(upsertMock).toHaveBeenCalledWith(
+      'session_exercise_logs',
+      expect.objectContaining({
+        session_id: 'sess-meta-1',
+        exercise_id: 'ex-1',
+        execution_order: 1,
+        notes: 'Nota aggiornata',
+        selected_variant: 'Alzate manubri',
+      }),
+      { onConflict: 'session_id,exercise_id' }
+    );
+    expect(service.pendingSyncCount()).toBe(0);
   });
 });

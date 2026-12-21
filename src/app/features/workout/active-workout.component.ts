@@ -10,8 +10,13 @@ import {
 import { ActivatedRoute, Router } from '@angular/router';
 import {
   ActiveSetRow,
+  buildVariantKey,
+  computeNextSetSuggestion,
   Exercise,
   ExerciseHistorySummary,
+  getExerciseVariants,
+  normalizeVariantName,
+  SessionExerciseLog,
   SetLog,
   SPLIT_META,
   WorkoutSession,
@@ -25,6 +30,7 @@ import { HistoryService } from '../history/history.service';
 import { I18nService } from '../shared/i18n.service';
 import { computeSessionXp } from '../shared/rpg-stats.util';
 import {
+  AdHocVariantEvent,
   ExerciseCardComponent,
   SetFieldChangeEvent,
 } from './exercise-card.component';
@@ -165,17 +171,29 @@ interface SessionPersonalRecord {
           </div>
         } @else if (workout(); as w) {
           <div class="flex flex-col gap-4">
-            @for (ex of w.exercises; track ex.id; let idx = $index) {
+            @for (ex of orderedExercises(); track ex.id; let idx = $index; let last = $last) {
               <app-exercise-card
                 [exercise]="ex"
                 [waveIndex]="idx + 1"
                 [sets]="setsByExercise().get(ex.id) ?? []"
-                [history]="historyByExercise().get(ex.id)"
+                [history]="getActiveHistoryForExercise(ex)"
+                [selectedVariant]="selectedVariantByExercise().get(ex.id) ?? null"
+                [availableVariants]="getAvailableVariantsForExercise(ex)"
+                [sessionNote]="exerciseNotesByExercise().get(ex.id) ?? ''"
+                [canMoveUp]="idx > 0"
+                [canMoveDown]="!last"
+                [completionPulse]="completionPulseByExercise().get(ex.id) ?? 0"
                 (fieldChanged)="onSetFieldChanged(ex.id, $event)"
                 (setToggled)="onSetToggled(ex, $event)"
                 (warmupToggled)="onWarmupToggled(ex.id, $event)"
                 (setAdded)="onAddSet(ex.id)"
                 (lastSetRemoved)="onRemoveLastSet(ex.id)"
+                (variantSelected)="onVariantSelected(ex, $event)"
+                (adHocVariantAdded)="onAdHocVariantAdded(ex, $event)"
+                (sessionNoteChanged)="onExerciseNoteChanged(ex.id, $event)"
+                (moveUp)="moveExercise(ex.id, -1)"
+                (moveDown)="moveExercise(ex.id, 1)"
+                (suggestionApplied)="onApplySuggestion(ex.id, $event)"
               />
             }
           </div>
@@ -403,6 +421,7 @@ export class ActiveWorkoutComponent implements OnInit {
 
   private clockInterval: ReturnType<typeof setInterval> | null = null;
   private sessionStartedAtMs: number | null = null;
+  private readonly noteSaveTimers = new Map<string, ReturnType<typeof setTimeout>>();
   protected readonly sessionElapsedSeconds = signal(0);
   protected readonly isSessionTimerRunning = signal(false);
 
@@ -411,12 +430,50 @@ export class ActiveWorkoutComponent implements OnInit {
     this.userPreferences.getCategoryMeta(this.workout()?.split_type ?? 'UPPER')
   );
   protected readonly session = signal<WorkoutSession | null>(null);
+  protected readonly orderedExerciseIds = signal<string[]>([]);
+  protected readonly actualExecutionSequence = signal<string[]>([]);
+  protected readonly selectedVariantByExercise = signal<Map<string, string | null>>(
+    new Map()
+  );
+  protected readonly adHocVariantsByExercise = signal<Map<string, string[]>>(
+    new Map()
+  );
+  protected readonly exerciseNotesByExercise = signal<Map<string, string>>(
+    new Map()
+  );
+  protected readonly completionPulseByExercise = signal<Map<string, number>>(
+    new Map()
+  );
   protected readonly setsByExercise = signal<Map<string, ActiveSetRow[]>>(
     new Map()
   );
   protected readonly historyByExercise = signal<
     Map<string, ExerciseHistorySummary>
   >(new Map());
+
+  protected readonly orderedExercises = computed<Exercise[]>(() => {
+    const w = this.workout();
+    if (!w) {
+      return [];
+    }
+    const ids = this.orderedExerciseIds();
+    if (ids.length === 0) {
+      return w.exercises;
+    }
+    const byId = new Map<string, Exercise>(w.exercises.map((ex) => [ex.id, ex]));
+    const ordered: Exercise[] = [];
+    for (const id of ids) {
+      const ex = byId.get(id);
+      if (ex) {
+        ordered.push(ex);
+        byId.delete(id);
+      }
+    }
+    for (const remaining of byId.values()) {
+      ordered.push(remaining);
+    }
+    return ordered;
+  });
 
   protected readonly isLoading = signal(true);
   protected readonly loadError = signal<string | null>(null);
@@ -504,7 +561,9 @@ export class ActiveWorkoutComponent implements OnInit {
         continue;
       }
 
-      const prevMax = (historyMap.get(ex.id)?.lastSets ?? [])
+      const activeVariant = this.selectedVariantByExercise().get(ex.id) ?? null;
+      const variantHistory = historyMap.get(buildVariantKey(ex.id, activeVariant));
+      const prevMax = (variantHistory?.lastSets ?? [])
         .filter((s) => !s.is_warmup)
         .reduce((max, s) => (s.weight_kg > max ? s.weight_kg : max), 0);
 
@@ -518,7 +577,7 @@ export class ActiveWorkoutComponent implements OnInit {
       if (bestRow && (bestRow.weightKg ?? 0) > prevMax) {
         records.push({
           exerciseId: ex.id,
-          exerciseName: ex.name,
+          exerciseName: activeVariant ? `${ex.name} (${activeVariant})` : ex.name,
           weightKg: bestRow.weightKg ?? 0,
           reps: bestRow.reps ?? 0,
         });
@@ -540,7 +599,10 @@ export class ActiveWorkoutComponent implements OnInit {
   );
 
   ngOnInit(): void {
-    this.destroyRef.onDestroy(() => this.stopSessionTimer());
+    this.destroyRef.onDestroy(() => {
+      this.stopSessionTimer();
+      this.flushAllPendingNoteSaves();
+    });
     void this.userPreferences.loadPreferences();
     if (this.historyService.sessions().length === 0) {
       void this.historyService.loadHistory();
@@ -572,6 +634,157 @@ export class ActiveWorkoutComponent implements OnInit {
     this.sessionNotes.set((event.target as HTMLTextAreaElement).value);
   }
 
+  protected getAvailableVariantsForExercise(ex: Exercise): string[] {
+    const planVariants = ex.variants ?? [];
+    const knownFromHistory =
+      this.historyByExercise().get(ex.id)?.knownVariants ?? [];
+    const adHoc = this.adHocVariantsByExercise().get(ex.id) ?? [];
+    return getExerciseVariants(ex.name, [
+      ...planVariants,
+      ...knownFromHistory,
+      ...adHoc,
+    ]);
+  }
+
+  protected getActiveHistoryForExercise(
+    ex: Exercise
+  ): ExerciseHistorySummary | undefined {
+    const activeVariant = this.selectedVariantByExercise().get(ex.id) ?? null;
+    const key = buildVariantKey(ex.id, activeVariant);
+    const primary = this.historyByExercise().get(ex.id);
+    const specific = this.historyByExercise().get(key);
+    if (specific) {
+      return specific;
+    }
+    if (activeVariant !== null) {
+      return {
+        exerciseId: ex.id,
+        variantName: activeVariant,
+        lastSessionDate: null,
+        lastSets: [],
+        readyToIncreaseWeight: false,
+        lastExerciseNote: primary?.lastExerciseNote ?? null,
+        knownVariants: primary?.knownVariants ?? [],
+      };
+    }
+    return primary;
+  }
+
+  protected onVariantSelected(exercise: Exercise, variant: string | null): void {
+    const normalized = normalizeVariantName(exercise.name, variant);
+    this.selectedVariantByExercise.update((map) => {
+      const next = new Map(map);
+      next.set(exercise.id, normalized);
+      return next;
+    });
+
+    const historySummary = this.getActiveHistoryForExercise(exercise);
+    const prevSets = historySummary?.lastSets ?? [];
+
+    this.setsByExercise.update((map) => {
+      const next = new Map(map);
+      const rows = next.get(exercise.id) ?? [];
+      next.set(
+        exercise.id,
+        rows.map((row) => {
+          if (row.completed) {
+            return row;
+          }
+          const prev =
+            prevSets.find((p) => p.set_number === row.setNumber) ??
+            prevSets[prevSets.length - 1] ??
+            null;
+          return {
+            ...row,
+            variantName: normalized,
+            weightKg: prev?.weight_kg ?? null,
+            reps: prev?.reps ?? null,
+            previousWeightKg: prev?.weight_kg ?? null,
+            previousReps: prev?.reps ?? null,
+            suggestion: null,
+            manuallyEdited: false,
+          };
+        })
+      );
+      return next;
+    });
+
+    this.persistSessionExerciseLog(exercise.id);
+  }
+
+  protected onAdHocVariantAdded(
+    exercise: Exercise,
+    event: AdHocVariantEvent
+  ): void {
+    const normalized = normalizeVariantName(exercise.name, event.name);
+    if (!normalized) {
+      return;
+    }
+
+    this.adHocVariantsByExercise.update((map) => {
+      const next = new Map(map);
+      const existing = next.get(exercise.id) ?? [];
+      if (!existing.some((v) => v.toLowerCase() === normalized.toLowerCase())) {
+        next.set(exercise.id, [...existing, normalized]);
+      }
+      return next;
+    });
+
+    if (event.saveToPlan) {
+      void this.workoutService.addExerciseVariant(exercise.id, normalized);
+    }
+
+    this.onVariantSelected(exercise, normalized);
+  }
+
+  protected onExerciseNoteChanged(exerciseId: string, note: string): void {
+    this.exerciseNotesByExercise.update((map) => {
+      const next = new Map(map);
+      next.set(exerciseId, note);
+      return next;
+    });
+
+    const existingTimer = this.noteSaveTimers.get(exerciseId);
+    if (existingTimer) {
+      clearTimeout(existingTimer);
+    }
+    const timer = setTimeout(() => {
+      this.noteSaveTimers.delete(exerciseId);
+      this.persistSessionExerciseLog(exerciseId);
+    }, 600);
+    this.noteSaveTimers.set(exerciseId, timer);
+  }
+
+  protected moveExercise(exerciseId: string, delta: -1 | 1): void {
+    const currentOrder = this.orderedExercises().map((ex) => ex.id);
+    const idx = currentOrder.indexOf(exerciseId);
+    const targetIdx = idx + delta;
+    if (idx === -1 || targetIdx < 0 || targetIdx >= currentOrder.length) {
+      return;
+    }
+
+    const swapped = [...currentOrder];
+    const [moved] = swapped.splice(idx, 1);
+    swapped.splice(targetIdx, 0, moved);
+    this.orderedExerciseIds.set(swapped);
+
+    this.persistAllSessionExerciseOrders(swapped);
+  }
+
+  protected onApplySuggestion(exerciseId: string, localId: string): void {
+    this.updateRow(exerciseId, localId, (row) => {
+      if (!row.suggestion) {
+        return row;
+      }
+      return {
+        ...row,
+        weightKg: row.suggestion.weightKg,
+        reps: row.suggestion.reps,
+        manuallyEdited: false,
+      };
+    });
+  }
+
   protected onSetFieldChanged(
     exerciseId: string,
     change: SetFieldChangeEvent
@@ -580,6 +793,7 @@ export class ActiveWorkoutComponent implements OnInit {
       ...row,
       weightKg: change.weightKg,
       reps: change.reps,
+      manuallyEdited: true,
     }));
   }
 
@@ -640,14 +854,39 @@ export class ActiveWorkoutComponent implements OnInit {
       return;
     }
 
+    const activeVariant =
+      this.selectedVariantByExercise().get(exercise.id) ?? null;
+
     if (target.completed) {
       const existingLogId = target.logId;
-      this.updateRow(exercise.id, localId, (row) => ({
-        ...row,
-        completed: false,
-        logId: null,
-        syncStatus: 'idle',
-      }));
+      this.setsByExercise.update((map) => {
+        const next = new Map(map);
+        const currentRows = next.get(exercise.id) ?? [];
+        const targetIndex = currentRows.findIndex((r) => r.localId === localId);
+        let clearedNextSuggestion = false;
+        const updatedRows = currentRows.map((row, idx) => {
+          if (row.localId === localId) {
+            return {
+              ...row,
+              completed: false,
+              logId: null,
+              syncStatus: 'idle' as const,
+            };
+          }
+          if (
+            !clearedNextSuggestion &&
+            idx > targetIndex &&
+            !row.completed &&
+            !row.isWarmup
+          ) {
+            clearedNextSuggestion = true;
+            return { ...row, suggestion: null };
+          }
+          return row;
+        });
+        next.set(exercise.id, updatedRows);
+        return next;
+      });
 
       if (existingLogId) {
         void this.workoutService.deleteSet(existingLogId);
@@ -655,24 +894,88 @@ export class ActiveWorkoutComponent implements OnInit {
       return;
     }
 
+    const wasAllDone =
+      rows.filter((r) => r.completed && !r.isWarmup).length >=
+      exercise.target_sets;
     const resolvedWeight = target.weightKg ?? target.previousWeightKg ?? 0;
     const resolvedReps = target.reps ?? target.previousReps ?? 0;
+    const historyReady =
+      this.getActiveHistoryForExercise(exercise)?.readyToIncreaseWeight ?? false;
 
-    this.updateRow(exercise.id, localId, (row) => ({
-      ...row,
-      weightKg: resolvedWeight,
-      reps: resolvedReps,
-      completed: true,
-      syncStatus: 'pending',
-    }));
+    const executionOrder = this.registerExerciseExecution(exercise.id);
+
+    const nextRowsSnapshot = [...rows];
+    const targetIdx = nextRowsSnapshot.findIndex((r) => r.localId === localId);
+    const suggestion =
+      !target.isWarmup
+        ? computeNextSetSuggestion({
+            completedWeightKg: resolvedWeight,
+            completedReps: resolvedReps,
+            targetReps: exercise.target_reps,
+            targetSets: exercise.target_sets,
+            completedSetNumber: target.setNumber,
+            isDoubleProgressionReady: historyReady,
+          })
+        : null;
+
+    this.setsByExercise.update((map) => {
+      const next = new Map(map);
+      const currentRows = next.get(exercise.id) ?? [];
+      let appliedSuggestion = false;
+      const updatedRows = currentRows.map((row, idx) => {
+        if (row.localId === localId) {
+          return {
+            ...row,
+            weightKg: resolvedWeight,
+            reps: resolvedReps,
+            variantName: activeVariant,
+            completed: true,
+            syncStatus: 'pending' as const,
+          };
+        }
+        if (
+          suggestion &&
+          !appliedSuggestion &&
+          idx > targetIdx &&
+          !row.completed &&
+          !row.isWarmup
+        ) {
+          appliedSuggestion = true;
+          return {
+            ...row,
+            suggestion,
+            weightKg: row.manuallyEdited ? row.weightKg : suggestion.weightKg,
+            reps: row.manuallyEdited ? row.reps : suggestion.reps,
+          };
+        }
+        return row;
+      });
+      next.set(exercise.id, updatedRows);
+      return next;
+    });
+
+    const isNowAllDone =
+      (this.setsByExercise().get(exercise.id) ?? []).filter(
+        (r) => r.completed && !r.isWarmup
+      ).length >= exercise.target_sets;
+
+    if (!wasAllDone && isNowAllDone) {
+      this.completionPulseByExercise.update((map) => {
+        const next = new Map(map);
+        next.set(exercise.id, (next.get(exercise.id) ?? 0) + 1);
+        return next;
+      });
+    }
 
     if (!target.isWarmup && exercise.rest_seconds > 0) {
       this.timerService.start(
         exercise.rest_seconds,
-        exercise.name,
+        activeVariant ?? exercise.name,
         this.workout()?.id ?? ''
       );
     }
+
+    this.persistSessionExerciseLog(exercise.id, executionOrder);
 
     void this.workoutService
       .saveSet(
@@ -684,6 +987,8 @@ export class ActiveWorkoutComponent implements OnInit {
           reps: resolvedReps,
           rpe: target.rpe,
           is_warmup: target.isWarmup,
+          variant_name: activeVariant,
+          execution_order: executionOrder,
         },
         target.logId
       )
@@ -705,6 +1010,7 @@ export class ActiveWorkoutComponent implements OnInit {
     this.isCompleting.set(true);
     this.stopSessionTimer();
     this.timerService.skip();
+    this.flushAllPendingNoteSaves();
 
     try {
       await this.workoutService.completeSession(
@@ -777,7 +1083,7 @@ export class ActiveWorkoutComponent implements OnInit {
       this.timerService.clearDeferredOpenWorkoutId();
       this.workout.set(loadedWorkout);
 
-      const { session, existingLogs } =
+      const { session, existingLogs, existingExerciseLogs } =
         await this.workoutService.startOrResumeSession(workoutId);
       this.session.set(session);
 
@@ -797,13 +1103,83 @@ export class ActiveWorkoutComponent implements OnInit {
       );
       this.historyByExercise.set(historyMap);
 
+      // Hydrate exercise order from saved session_exercise_logs (or default plan order)
+      const orderByExercise = new Map<string, number>();
+      const variantMap = new Map<string, string | null>();
+      const notesMap = new Map<string, string>();
+      const adHocMap = new Map<string, string[]>();
+
+      for (const metaLog of existingExerciseLogs) {
+        orderByExercise.set(metaLog.exercise_id, metaLog.execution_order);
+        if (metaLog.selected_variant) {
+          variantMap.set(metaLog.exercise_id, metaLog.selected_variant);
+        }
+        if (metaLog.notes) {
+          notesMap.set(metaLog.exercise_id, metaLog.notes);
+        }
+      }
+
+      const initialOrderIds = [...loadedWorkout.exercises]
+        .sort((a, b) => {
+          const orderA = orderByExercise.get(a.id) ?? a.order_index + 1000;
+          const orderB = orderByExercise.get(b.id) ?? b.order_index + 1000;
+          return orderA - orderB;
+        })
+        .map((ex) => ex.id);
+      this.orderedExerciseIds.set(initialOrderIds);
+
+      // Hydrate actual execution sequence from earliest logged sets
+      const firstLogTimeByEx = new Map<string, number>();
+      for (const log of existingLogs) {
+        const ts = Date.parse(log.completed_at) || 0;
+        const prevTs = firstLogTimeByEx.get(log.exercise_id);
+        if (prevTs === undefined || ts < prevTs) {
+          firstLogTimeByEx.set(log.exercise_id, ts);
+        }
+        if (log.variant_name && !variantMap.has(log.exercise_id)) {
+          variantMap.set(log.exercise_id, log.variant_name);
+        }
+      }
+      const hydratedSeq = Array.from(firstLogTimeByEx.entries())
+        .sort((a, b) => a[1] - b[1])
+        .map(([exId]) => exId);
+      this.actualExecutionSequence.set(hydratedSeq);
+
+      // Ensure resumed selected variants appear in ad-hoc list if not in plan/history
+      for (const ex of loadedWorkout.exercises) {
+        const chosen = variantMap.get(ex.id);
+        if (!chosen) {
+          continue;
+        }
+        const planAndHistory = getExerciseVariants(ex.name, [
+          ...(ex.variants ?? []),
+          ...(historyMap.get(ex.id)?.knownVariants ?? []),
+        ]);
+        if (
+          !planAndHistory.some((v) => v.toLowerCase() === chosen.toLowerCase()) &&
+          chosen.toLowerCase() !== ex.name.toLowerCase()
+        ) {
+          adHocMap.set(ex.id, [chosen]);
+        }
+      }
+
+      this.selectedVariantByExercise.set(variantMap);
+      this.exerciseNotesByExercise.set(notesMap);
+      this.adHocVariantsByExercise.set(adHocMap);
+
       const initialSets = new Map<string, ActiveSetRow[]>();
       for (const ex of loadedWorkout.exercises) {
         const exLogs = existingLogs
           .filter((l) => l.exercise_id === ex.id)
           .sort((a, b) => a.set_number - b.set_number);
-        const exHistory = historyMap.get(ex.id);
-        initialSets.set(ex.id, this.buildSetRows(ex, exLogs, exHistory));
+        const activeVariant = variantMap.get(ex.id) ?? null;
+        const exHistory =
+          historyMap.get(buildVariantKey(ex.id, activeVariant)) ??
+          (activeVariant ? undefined : historyMap.get(ex.id));
+        initialSets.set(
+          ex.id,
+          this.buildSetRows(ex, exLogs, exHistory, activeVariant)
+        );
       }
 
       this.setsByExercise.set(initialSets);
@@ -821,7 +1197,8 @@ export class ActiveWorkoutComponent implements OnInit {
   private buildSetRows(
     exercise: Exercise,
     existingLogs: SetLog[],
-    history?: ExerciseHistorySummary
+    history?: ExerciseHistorySummary,
+    variantName?: string | null
   ): ActiveSetRow[] {
     const prevSets = history?.lastSets ?? [];
     const totalRows = Math.max(exercise.target_sets, existingLogs.length);
@@ -851,10 +1228,80 @@ export class ActiveWorkoutComponent implements OnInit {
           : 'idle',
         previousWeightKg: prev?.weight_kg ?? null,
         previousReps: prev?.reps ?? null,
+        variantName: existing?.variant_name ?? variantName ?? null,
+        suggestion: null,
+        manuallyEdited: false,
       });
     }
 
     return rows;
+  }
+
+  private registerExerciseExecution(exerciseId: string): number {
+    const current = this.actualExecutionSequence();
+    const existingIdx = current.indexOf(exerciseId);
+    if (existingIdx !== -1) {
+      return existingIdx + 1;
+    }
+    const next = [...current, exerciseId];
+    this.actualExecutionSequence.set(next);
+    return next.length;
+  }
+
+  private getExecutionOrderForExercise(exerciseId: string): number {
+    const execIdx = this.actualExecutionSequence().indexOf(exerciseId);
+    if (execIdx !== -1) {
+      return execIdx + 1;
+    }
+    const displayIdx = this.orderedExercises().findIndex(
+      (ex) => ex.id === exerciseId
+    );
+    return displayIdx !== -1 ? displayIdx + 1 : 1;
+  }
+
+  private persistSessionExerciseLog(
+    exerciseId: string,
+    explicitOrder?: number
+  ): void {
+    const activeSession = this.session();
+    if (!activeSession) {
+      return;
+    }
+    const entry: SessionExerciseLog = {
+      session_id: activeSession.id,
+      exercise_id: exerciseId,
+      execution_order:
+        explicitOrder ?? this.getExecutionOrderForExercise(exerciseId),
+      notes: this.exerciseNotesByExercise().get(exerciseId)?.trim() || null,
+      selected_variant: this.selectedVariantByExercise().get(exerciseId) ?? null,
+    };
+    void this.workoutService.upsertSessionExerciseLog(entry);
+  }
+
+  private persistAllSessionExerciseOrders(orderIds: string[]): void {
+    const activeSession = this.session();
+    if (!activeSession) {
+      return;
+    }
+    orderIds.forEach((exId, idx) => {
+      const execIdx = this.actualExecutionSequence().indexOf(exId);
+      const entry: SessionExerciseLog = {
+        session_id: activeSession.id,
+        exercise_id: exId,
+        execution_order: execIdx !== -1 ? execIdx + 1 : idx + 1,
+        notes: this.exerciseNotesByExercise().get(exId)?.trim() || null,
+        selected_variant: this.selectedVariantByExercise().get(exId) ?? null,
+      };
+      void this.workoutService.upsertSessionExerciseLog(entry);
+    });
+  }
+
+  private flushAllPendingNoteSaves(): void {
+    for (const [exerciseId, timer] of this.noteSaveTimers.entries()) {
+      clearTimeout(timer);
+      this.persistSessionExerciseLog(exerciseId);
+    }
+    this.noteSaveTimers.clear();
   }
 
   private updateRow(

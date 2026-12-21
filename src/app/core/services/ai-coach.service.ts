@@ -1,5 +1,6 @@
 import { inject, Injectable, signal } from '@angular/core';
 import {
+  buildVariantKey,
   evaluateDoubleProgression,
   Exercise,
   WorkoutWithExercises,
@@ -102,6 +103,7 @@ export class AiCoachService {
     const latestExerciseEntries = new Map<
       string,
       {
+        exerciseId: string;
         exerciseName: string;
         muscleGroup: string;
         sets: CompletedSessionDetail['exercises'][number]['sets'];
@@ -116,8 +118,10 @@ export class AiCoachService {
 
     for (const sess of sortedNewestFirst) {
       for (const ex of sess.exercises) {
-        if (!latestExerciseEntries.has(ex.exerciseId)) {
-          latestExerciseEntries.set(ex.exerciseId, {
+        const key = buildVariantKey(ex.exerciseId, ex.variantName);
+        if (!latestExerciseEntries.has(key)) {
+          latestExerciseEntries.set(key, {
+            exerciseId: ex.exerciseId,
             exerciseName: ex.exerciseName,
             muscleGroup: ex.muscleGroup,
             sets: ex.sets,
@@ -128,13 +132,13 @@ export class AiCoachService {
 
     const targets: DoubleProgressionTarget[] = [];
 
-    for (const [exerciseId, entry] of latestExerciseEntries.entries()) {
+    for (const [entryKey, entry] of latestExerciseEntries.entries()) {
       const workingSets = entry.sets.filter((s) => !s.is_warmup);
       if (workingSets.length === 0) {
         continue;
       }
 
-      const meta = exerciseMetaMap.get(exerciseId);
+      const meta = exerciseMetaMap.get(entry.exerciseId);
       const targetSets = meta?.target_sets ?? workingSets.length;
       const targetReps = meta?.target_reps ?? '8-12';
 
@@ -148,9 +152,10 @@ export class AiCoachService {
       );
       const suggestedIncrementKg = currentWeightKg >= 40 ? 2.5 : 1.25;
 
+      const isVariant = entryKey !== entry.exerciseId;
       targets.push({
-        exerciseId,
-        exerciseName: meta?.name ?? entry.exerciseName,
+        exerciseId: entryKey,
+        exerciseName: isVariant ? entry.exerciseName : meta?.name ?? entry.exerciseName,
         muscleGroup: meta?.muscle_group ?? entry.muscleGroup,
         targetSets,
         targetReps,

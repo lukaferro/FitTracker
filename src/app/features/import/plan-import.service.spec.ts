@@ -197,4 +197,41 @@ describe('PlanImportService', () => {
       'https://localhost/assets/pdfjs/pdf.worker.min.mjs'
     );
   });
+
+  it('recognizes variants in CSV, multiline Excel cells, and freeform oppure lines', async () => {
+    const csv = [
+      'Esercizio;Gruppo;Serie;Ripetizioni;Recupero;Note',
+      'Alzate laterali ai cavi / ai manubri;Spalle;4;12-15;60;Controllo',
+    ].join('\n');
+    const csvRes = service.parseTextOrCsv(csv, 'Spalle.csv');
+    expect(csvRes.exercises[0].name).toBe('Alzate laterali ai cavi');
+    expect(csvRes.exercises[0].variants).toEqual(['Alzate laterali ai manubri']);
+
+    const freeform = [
+      'Upper A',
+      'Panca piana bilanciere 4x8-10 120s',
+      'oppure Panca manubri',
+    ].join('\n');
+    const freeRes = service.parseTextOrCsv(freeform);
+    expect(freeRes.exercises).toHaveLength(1);
+    expect(freeRes.exercises[0].name).toBe('Panca piana bilanciere');
+    expect(freeRes.exercises[0].variants).toEqual(['Panca manubri']);
+
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(
+      wb,
+      XLSX.utils.aoa_to_sheet([
+        ['Esercizio', 'Serie', 'Ripetizioni', 'Recupero'],
+        ['Alzate cavi\nAlzate manubri', 4, '12-15', '60s'],
+      ]),
+      'Upper'
+    );
+    const bytes = XLSX.write(wb, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer;
+    const file = new File([bytes], 'Varianti.xlsx', {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    });
+    const xlsxRes = await service.parseUploadedFile(file);
+    expect(xlsxRes.drafts[0].exercises[0].name).toBe('Alzate cavi');
+    expect(xlsxRes.drafts[0].exercises[0].variants).toEqual(['Alzate manubri']);
+  });
 });
