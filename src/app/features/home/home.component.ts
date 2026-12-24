@@ -8,6 +8,7 @@ import {
 } from '@angular/core';
 import { Router } from '@angular/router';
 import {
+  detectLegacyUnparsedVariants,
   formatRestTime,
   SplitType,
   Workout,
@@ -24,6 +25,11 @@ import { HudBottomNavComponent } from '../shared/hud-bottom-nav.component';
 import { HudHeaderComponent } from '../shared/hud-header.component';
 import { I18nService } from '../shared/i18n.service';
 import {
+  VariantMigrationModalComponent,
+  VariantMigrationPayload,
+} from '../shared/variant-migration-modal.component';
+
+import {
   computePlayerRpgProfile,
   estimateWorkoutXp,
 } from '../shared/rpg-stats.util';
@@ -38,6 +44,7 @@ const GHOST_SESSION_THRESHOLD_MS = 4 * 60 * 60 * 1000;
     HudBottomNavComponent,
     SmartImportModalComponent,
     OnboardingWizardComponent,
+    VariantMigrationModalComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -77,6 +84,43 @@ const GHOST_SESSION_THRESHOLD_MS = 4 * 60 * 60 * 1000;
               OK
             </button>
           </div>
+        }
+
+        <!-- Legacy Inline Variants Migration Banner (#16) -->
+        @if (showVariantMigrationBanner()) {
+          <section
+            class="flex flex-col gap-2.5 rounded-md border border-secondary/60 bg-secondary-container/20 p-3.5 shadow-[0_0_24px_rgba(245,158,11,0.18)] backdrop-blur-md"
+          >
+            <div class="flex items-start gap-2">
+              <span class="material-symbols-outlined mt-0.5 shrink-0 text-[18px] text-secondary" aria-hidden="true">
+                alt_route
+              </span>
+              <div class="min-w-0 flex-1">
+                <span class="font-label text-[11px] tracking-wider text-secondary uppercase">
+                  {{ i18n.t('migration.bannerTitle') }} ({{ legacyVariantCandidates().length }})
+                </span>
+                <p class="mt-0.5 font-body text-[12px] leading-snug text-on-surface-variant">
+                  {{ i18n.t('migration.bannerDesc') }}
+                </p>
+              </div>
+            </div>
+            <div class="flex gap-2">
+              <button
+                type="button"
+                (click)="showVariantMigrationModal.set(true)"
+                class="spring-interact min-h-10 flex-1 rounded-sm bg-secondary px-3 font-mono text-[11px] font-bold text-on-secondary uppercase"
+              >
+                {{ i18n.t('migration.reviewBtn') }}
+              </button>
+              <button
+                type="button"
+                (click)="variantMigrationDismissed.set(true)"
+                class="spring-interact min-h-10 rounded-sm border border-outline-variant bg-surface-container-low px-3 font-mono text-[11px] font-semibold text-on-surface-variant uppercase"
+              >
+                {{ i18n.t('migration.laterBtn') }}
+              </button>
+            </div>
+          </section>
         }
 
         <!-- Ghost Session Alert (> 4 hours open) OR Active Mission Resume Banner -->
@@ -769,6 +813,15 @@ const GHOST_SESSION_THRESHOLD_MS = 4 * 60 * 60 * 1000;
       @if (showOnboarding()) {
         <app-onboarding-wizard (completed)="onOnboardingCompleted()" />
       }
+
+      @if (showVariantMigrationModal()) {
+        <app-variant-migration-modal
+          [candidates]="legacyVariantCandidates()"
+          [isSaving]="isMigratingVariants()"
+          (closed)="showVariantMigrationModal.set(false)"
+          (confirmed)="applyVariantMigration($event)"
+        />
+      }
     </div>
   `,
 })
@@ -784,7 +837,20 @@ export class HomeComponent implements OnInit {
   protected readonly segmentIndices = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
 
   protected readonly showImportModal = signal(false);
+  protected readonly showVariantMigrationModal = signal(false);
+  protected readonly variantMigrationDismissed = signal(false);
+  protected readonly isMigratingVariants = signal(false);
   protected readonly importSuccessMessage = signal<string | null>(null);
+
+  protected readonly legacyVariantCandidates = computed(() =>
+    detectLegacyUnparsedVariants(this.workoutService.workouts())
+  );
+
+  protected readonly showVariantMigrationBanner = computed(
+    () =>
+      !this.variantMigrationDismissed() &&
+      this.legacyVariantCandidates().length > 0
+  );
   protected readonly selectedWorkoutId = signal<string | null>(null);
   protected readonly showSplitSwitcher = signal(false);
   protected readonly coachSuggestionDismissed = signal(false);
@@ -1048,6 +1114,19 @@ export class HomeComponent implements OnInit {
 
   protected onOnboardingCompleted(): void {
     void this.workoutService.loadWorkoutsAndHistory(true);
+  }
+
+  protected async applyVariantMigration(
+    payload: VariantMigrationPayload[]
+  ): Promise<void> {
+    this.isMigratingVariants.set(true);
+    try {
+      await this.workoutService.migrateExerciseVariants(payload);
+      this.showVariantMigrationModal.set(false);
+      this.importSuccessMessage.set(this.i18n.t('migration.doneToast'));
+    } finally {
+      this.isMigratingVariants.set(false);
+    }
   }
 
   protected getCategoryMeta(split: SplitType): WorkoutCategory {

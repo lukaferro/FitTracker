@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildVariantKey,
+  detectLegacyUnparsedVariants,
   getExerciseVariants,
   normalizeVariantName,
   parseExerciseVariants,
 } from './exercise-variants.util';
+import type { WorkoutWithExercises } from './workout.model';
 
 describe('exercise-variants.util', () => {
   it('parses slash-separated exercises and expands short equipment shorthands', () => {
@@ -115,5 +117,85 @@ describe('exercise-variants.util', () => {
     ).toEqual(['Alzate cavi', 'Alzate macchina']);
     expect(buildVariantKey('ex-1', null)).toBe('ex-1');
     expect(buildVariantKey('ex-1', '  Ai Cavi ')).toBe('ex-1::ai cavi');
+  });
+
+  it('preserves newlines and supports backslash and modifier shorthands (#5)', () => {
+    expect(parseExerciseVariants('Alzate laterali cavi\nAlzate laterali manubri')).toEqual({
+      primaryName: 'Alzate laterali cavi',
+      variants: ['Alzate laterali manubri'],
+    });
+
+    expect(parseExerciseVariants('Panca piana \\ Panca manubri')).toEqual({
+      primaryName: 'Panca piana',
+      variants: ['Panca manubri'],
+    });
+
+    expect(parseExerciseVariants('Panca piana / inclinata')).toEqual({
+      primaryName: 'Panca piana',
+      variants: ['Panca inclinata'],
+    });
+
+    expect(parseExerciseVariants('Lat machine presa larga / stretta')).toEqual({
+      primaryName: 'Lat machine presa larga',
+      variants: ['Lat machine presa stretta'],
+    });
+
+    expect(parseExerciseVariants('Pushdown corda / asta')).toEqual({
+      primaryName: 'Pushdown corda',
+      variants: ['Pushdown asta'],
+    });
+  });
+
+  it('detects legacy unparsed variants inside existing workouts (#16)', () => {
+    const workouts: WorkoutWithExercises[] = [
+      {
+        id: 'w-1',
+        name: 'Upper A',
+        description: null,
+        split_type: 'UPPER',
+        order_index: 1,
+        is_active: true,
+        created_at: '2026-12-01T00:00:00Z',
+        exercises: [
+          {
+            id: 'e-1',
+            workout_id: 'w-1',
+            name: 'Alzate laterali ai cavi / ai manubri',
+            muscle_group: 'Spalle',
+            target_sets: 3,
+            target_reps: '12-15',
+            rest_seconds: 60,
+            notes: null,
+            order_index: 1,
+            created_at: '2026-12-01T00:00:00Z',
+            variants: [],
+          },
+          {
+            id: 'e-2',
+            workout_id: 'w-1',
+            name: 'Panca piana',
+            muscle_group: 'Petto',
+            target_sets: 4,
+            target_reps: '8-10',
+            rest_seconds: 120,
+            notes: null,
+            order_index: 2,
+            created_at: '2026-12-01T00:00:00Z',
+            variants: [],
+          },
+        ],
+      },
+    ];
+
+    const candidates = detectLegacyUnparsedVariants(workouts);
+    expect(candidates).toHaveLength(1);
+    expect(candidates[0]).toEqual({
+      workoutId: 'w-1',
+      workoutName: 'Upper A',
+      exerciseId: 'e-1',
+      originalName: 'Alzate laterali ai cavi / ai manubri',
+      primaryName: 'Alzate laterali ai cavi',
+      variants: ['Alzate laterali ai manubri'],
+    });
   });
 });

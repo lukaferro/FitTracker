@@ -14,6 +14,7 @@ final class RestTimerStore {
     private static final String KEY_REMAINING_SECONDS = "remaining_seconds";
     private static final String KEY_TOTAL_SECONDS = "total_seconds";
     private static final String KEY_EXERCISE_NAME = "exercise_name";
+    private static final String KEY_SET_INFO = "set_info";
     private static final String KEY_WORKOUT_ID = "workout_id";
     private static final String KEY_EXERCISE_ID = "exercise_id";
     private static final String KEY_PENDING_OPEN_WORKOUT_ID = "pending_open_workout_id";
@@ -41,6 +42,7 @@ final class RestTimerStore {
         int remainingSeconds;
         int totalSeconds;
         String exerciseName = "";
+        String setInfo = "";
         String workoutId = "";
         String exerciseId = "";
 
@@ -65,6 +67,7 @@ final class RestTimerStore {
             obj.put("remainingSeconds", remainingSeconds);
             obj.put("totalSeconds", totalSeconds);
             obj.put("exerciseName", exerciseName != null ? exerciseName : "");
+            obj.put("setInfo", setInfo != null ? setInfo : "");
             obj.put("workoutId", workoutId != null ? workoutId : "");
             obj.put("exerciseId", exerciseId != null ? exerciseId : "");
             obj.put("completed", completed);
@@ -85,6 +88,7 @@ final class RestTimerStore {
         s.remainingSeconds = Math.max(0, sp.getInt(KEY_REMAINING_SECONDS, 0));
         s.totalSeconds = Math.max(0, sp.getInt(KEY_TOTAL_SECONDS, 0));
         s.exerciseName = sp.getString(KEY_EXERCISE_NAME, "");
+        s.setInfo = sp.getString(KEY_SET_INFO, "");
         s.workoutId = sp.getString(KEY_WORKOUT_ID, "");
         s.exerciseId = sp.getString(KEY_EXERCISE_ID, "");
 
@@ -150,6 +154,7 @@ final class RestTimerStore {
             .putInt(KEY_REMAINING_SECONDS, s.remainingSeconds)
             .putInt(KEY_TOTAL_SECONDS, s.totalSeconds)
             .putString(KEY_EXERCISE_NAME, s.exerciseName != null ? s.exerciseName : "")
+            .putString(KEY_SET_INFO, s.setInfo != null ? s.setInfo : "")
             .putString(KEY_WORKOUT_ID, s.workoutId != null ? s.workoutId : "")
             .putString(KEY_EXERCISE_ID, s.exerciseId != null ? s.exerciseId : "")
             .putString(KEY_LABEL_PAUSE, s.labelPause)

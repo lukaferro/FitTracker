@@ -121,7 +121,54 @@ export function formatDayKey(date: Date): string {
 }
 
 /**
+ * Counts consecutive workout sessions allowing up to `maxRestDaysBetween` rest days
+ * between sessions (realistic gym cadence such as Mon/Wed/Fri).
+ */
+export function computeTrainingStreak(
+  trainedDayKeys: ReadonlySet<string>,
+  now: Date,
+  maxRestDaysBetween = 3
+): number {
+  if (trainedDayKeys.size === 0) {
+    return 0;
+  }
+
+  const timestamps = Array.from(trainedDayKeys)
+    .map((key) => {
+      const [y, m, d] = key.split('-').map((n) => Number.parseInt(n, 10));
+      if (!Number.isFinite(y) || !Number.isFinite(m) || !Number.isFinite(d)) {
+        return NaN;
+      }
+      return new Date(y, m - 1, d).getTime();
+    })
+    .filter((ts) => Number.isFinite(ts))
+    .sort((a, b) => b - a);
+
+  if (timestamps.length === 0) {
+    return 0;
+  }
+
+  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const daysSinceLatest = Math.round((todayStart - timestamps[0]) / 86_400_000);
+  if (daysSinceLatest > maxRestDaysBetween) {
+    return 0;
+  }
+
+  let streak = 1;
+  for (let i = 1; i < timestamps.length; i += 1) {
+    const gapDays = Math.round((timestamps[i - 1] - timestamps[i]) / 86_400_000);
+    if (gapDays >= 1 && gapDays <= maxRestDaysBetween + 1) {
+      streak += 1;
+    } else {
+      break;
+    }
+  }
+  return streak;
+}
+
+/**
  * Computes at most 1 upcoming reminder per kind per day (anti-spam guarantee).
+ * Avoids exact-minute collisions between workout_day, streak_risk, and missed_workout.
  */
 export function computeNextReminders(
   prefs: ReminderPreferences,
@@ -135,6 +182,23 @@ export function computeNextReminders(
   const nowMs = now.getTime();
   const isEn = ctx.lang === 'en';
   const items: ScheduledReminderItem[] = [];
+  const usedDayHours = new Set<string>();
+
+  const reserveSlot = (date: Date, dayKey: string): Date => {
+    let candidate = new Date(date.getTime());
+    let slotKey = `${dayKey}::${candidate.getHours()}`;
+    if (usedDayHours.has(slotKey)) {
+      const shifted = new Date(candidate.getTime() + 60 * 60_000);
+      if (shifted.getDate() === candidate.getDate() && shifted.getHours() <= 22) {
+        candidate = shifted;
+      } else {
+        candidate = new Date(candidate.getTime() + 15 * 60_000);
+      }
+      slotKey = `${dayKey}::${candidate.getHours()}`;
+    }
+    usedDayHours.add(slotKey);
+    return candidate;
+  };
 
   // 1. Workout day reminder
   if (prefs.workoutReminderEnabled && prefs.trainingWeekdays.length > 0) {
@@ -158,11 +222,13 @@ export function computeNextReminders(
       if (candidate.getTime() <= nowMs + 60_000) {
         continue;
       }
+      const dayKey = formatDayKey(candidate);
+      const finalDate = reserveSlot(candidate, dayKey);
       const workoutLabel = ctx.nextWorkoutName?.trim();
       items.push({
         kind: 'workout_day',
-        triggerAtMs: candidate.getTime(),
-        dayKey: formatDayKey(candidate),
+        triggerAtMs: finalDate.getTime(),
+        dayKey,
         title: isEn ? 'Time to train!' : 'È ora di allenarti!',
         body: workoutLabel
           ? isEn
@@ -176,13 +242,10 @@ export function computeNextReminders(
     }
   }
 
-  // 2. Streak at risk reminder (today only if streak >= 2 and not trained yet)
-  if (
-    prefs.streakReminderEnabled &&
-    !ctx.trainedToday &&
-    ctx.currentStreakDays >= 2
-  ) {
-    const candidate = new Date(
+  // 2. Streak at risk reminder (today if still upcoming, else next upcoming training/at-risk day)
+  if (prefs.streakReminderEnabled && ctx.currentStreakDays >= 2) {
+    let streakCandidate: Date | null = null;
+    const todayCandidate = new Date(
       now.getFullYear(),
       now.getMonth(),
       now.getDate(),
@@ -191,15 +254,40 @@ export function computeNextReminders(
       0,
       0
     );
-    if (candidate.getTime() > nowMs + 60_000) {
+
+    if (!ctx.trainedToday && todayCandidate.getTime() > nowMs + 60_000) {
+      streakCandidate = todayCandidate;
+    } else {
+      // Schedule next upcoming day so streak reminders keep working even if opened at night
+      for (let offset = 1; offset <= 3; offset += 1) {
+        const nextDay = new Date(
+          now.getFullYear(),
+          now.getMonth(),
+          now.getDate() + offset,
+          prefs.streakReminderHour,
+          0,
+          0,
+          0
+        );
+        const wd = nextDay.getDay() as Weekday;
+        if (prefs.trainingWeekdays.includes(wd) || offset === 3) {
+          streakCandidate = nextDay;
+          break;
+        }
+      }
+    }
+
+    if (streakCandidate && streakCandidate.getTime() > nowMs + 60_000) {
+      const dayKey = formatDayKey(streakCandidate);
+      const finalDate = reserveSlot(streakCandidate, dayKey);
       items.push({
         kind: 'streak_risk',
-        triggerAtMs: candidate.getTime(),
-        dayKey: formatDayKey(candidate),
+        triggerAtMs: finalDate.getTime(),
+        dayKey,
         title: isEn ? 'Keep your streak alive!' : 'Difendi la tua streak!',
         body: isEn
-          ? `${ctx.currentStreakDays} days in a row. Don't let the combo break today.`
-          : `${ctx.currentStreakDays} giorni di fila. Non spezzare la serie oggi!`,
+          ? `${ctx.currentStreakDays} sessions in a row. Don't let the combo break.`
+          : `${ctx.currentStreakDays} sedute di fila. Non spezzare la serie!`,
       });
     }
   }
@@ -231,10 +319,12 @@ export function computeNextReminders(
         0
       );
     }
+    const dayKey = formatDayKey(candidate);
+    const finalDate = reserveSlot(candidate, dayKey);
     items.push({
       kind: 'missed_workout',
-      triggerAtMs: candidate.getTime(),
-      dayKey: formatDayKey(candidate),
+      triggerAtMs: finalDate.getTime(),
+      dayKey,
       title: isEn ? 'Ready to jump back in?' : 'Pronto a rientrare in palestra?',
       body: isEn
         ? `It's been ${ctx.daysSinceLastSession} days since your last session. Even a quick run keeps momentum.`

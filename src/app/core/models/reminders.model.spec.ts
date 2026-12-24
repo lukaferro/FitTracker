@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   computeNextReminders,
+  computeTrainingStreak,
   createDefaultReminderPreferences,
   formatDayKey,
 } from './reminders.model';
@@ -22,7 +23,7 @@ describe('reminders.model (#9)', () => {
     expect(result).toEqual([]);
   });
 
-  it('schedules workout_day, streak_risk, and missed_workout at most once per kind', () => {
+  it('schedules workout_day, streak_risk, and missed_workout without collisions', () => {
     const prefs = createDefaultReminderPreferences();
     prefs.enabled = true;
     prefs.trainingWeekdays = [1, 3, 5]; // Monday = 1
@@ -48,11 +49,13 @@ describe('reminders.model (#9)', () => {
     ]);
     expect(items[0].dayKey).toBe(formatDayKey(now));
     expect(items[0].body).toContain('Upper Body');
-    expect(items[1].body).toContain('4 giorni');
+    expect(items[1].body).toContain('4 sedute');
     expect(items[2].body).toContain('3 giorni');
+    // Distinct timestamps (no exact collision)
+    expect(new Set(items.map((i) => i.triggerAtMs)).size).toBe(3);
   });
 
-  it('skips today and streak/missed reminders when user already trained today', () => {
+  it('shifts streak_risk to next training day when already trained today', () => {
     const prefs = createDefaultReminderPreferences();
     prefs.enabled = true;
     prefs.trainingWeekdays = [1, 3, 5];
@@ -67,9 +70,18 @@ describe('reminders.model (#9)', () => {
       now,
     });
 
-    expect(items).toHaveLength(1);
-    expect(items[0].kind).toBe('workout_day');
-    // Next workout day should be Wednesday (2026-12-23)
+    expect(items.map((i) => i.kind)).toEqual(['workout_day', 'streak_risk']);
     expect(items[0].dayKey).toBe('2026-12-23');
+    expect(items[1].dayKey).toBe('2026-12-23');
+  });
+
+  it('computes gym streak allowing realistic rest days between sessions', () => {
+    const now = new Date(2026, 11, 23, 10, 0, 0); // Wednesday
+    const monWedFri = new Set(['2026-12-16', '2026-12-18', '2026-12-21', '2026-12-23']);
+    expect(computeTrainingStreak(monWedFri, now)).toBe(4);
+
+    // Broken after > 3 rest days without a session
+    const stale = new Set(['2026-12-10', '2026-12-12']);
+    expect(computeTrainingStreak(stale, now)).toBe(0);
   });
 });

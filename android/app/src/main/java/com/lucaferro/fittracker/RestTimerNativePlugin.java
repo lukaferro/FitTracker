@@ -2,6 +2,7 @@ package com.lucaferro.fittracker;
 
 import android.Manifest;
 import android.app.AlarmManager;
+import android.app.NotificationManager;
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
@@ -120,11 +121,58 @@ public class RestTimerNativePlugin extends Plugin {
         return am == null || am.canScheduleExactAlarms();
     }
 
+    private boolean canUseFullScreenIntent() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            return true;
+        }
+        NotificationManager nm = getContext().getSystemService(NotificationManager.class);
+        return nm == null || nm.canUseFullScreenIntent();
+    }
+
+    private boolean canPostPromotedNotifications() {
+        if (Build.VERSION.SDK_INT < 36) {
+            return true;
+        }
+        NotificationManager nm = getContext().getSystemService(NotificationManager.class);
+        return nm == null || nm.canPostPromotedNotifications();
+    }
+
     private JSObject buildPermissionResult() {
         JSObject res = new JSObject();
         res.put("notificationsGranted", !needsNotificationPermission());
         res.put("exactAlarmGranted", canScheduleExactAlarms());
+        res.put("fullScreenIntentGranted", canUseFullScreenIntent());
+        res.put("promotedNotificationsGranted", canPostPromotedNotifications());
         return res;
+    }
+
+    @PluginMethod
+    public void getPermissionStatus(PluginCall call) {
+        call.resolve(buildPermissionResult());
+    }
+
+    @PluginMethod
+    public void openExactAlarmSettings(PluginCall call) {
+        if (!launchExactAlarmSettings(call, "afterStartupExactAlarmActivity")) {
+            call.resolve(buildPermissionResult());
+        }
+    }
+
+    @PluginMethod
+    public void openFullScreenIntentSettings(PluginCall call) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            try {
+                Intent intent = new Intent(
+                    Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
+                    Uri.parse("package:" + getContext().getPackageName())
+                );
+                startActivityForResult(call, intent, "afterStartupExactAlarmActivity");
+                return;
+            } catch (Exception ignored) {
+                // Fall through and resolve current status
+            }
+        }
+        call.resolve(buildPermissionResult());
     }
 
     private boolean launchExactAlarmSettings(PluginCall call, String callbackName) {
@@ -219,6 +267,7 @@ public class RestTimerNativePlugin extends Plugin {
         String exerciseName = call.getString("exerciseName", "");
         String workoutId = call.getString("workoutId", "");
         String exerciseId = call.getString("exerciseId", "");
+        String setInfo = call.getString("setInfo", "");
         JSObject labels = call.getObject("labels");
 
         RestTimerStore.State state = RestTimerController.start(
@@ -227,6 +276,7 @@ public class RestTimerNativePlugin extends Plugin {
             exerciseName,
             workoutId,
             exerciseId,
+            setInfo,
             labels
         );
         call.resolve(state.toJSObject(false));
@@ -290,7 +340,17 @@ public class RestTimerNativePlugin extends Plugin {
     @PluginMethod
     public void scheduleReminders(PluginCall call) {
         JSArray reminders = call.getArray("reminders");
-        WorkoutReminderController.scheduleReminders(getContext(), reminders);
+        JSObject config = call.getObject("config");
+        WorkoutReminderController.scheduleReminders(getContext(), reminders, config);
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void scheduleTestReminder(PluginCall call) {
+        String title = call.getString("title", "FitTracker · Test notifica");
+        String body = call.getString("body", "Le notifiche funzionano correttamente!");
+        int delaySeconds = call.getInt("delaySeconds", 5);
+        WorkoutReminderController.scheduleTestReminder(getContext(), title, body, delaySeconds);
         call.resolve();
     }
 

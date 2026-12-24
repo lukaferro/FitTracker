@@ -43,11 +43,11 @@ export class App implements OnInit {
       const session = this.authService.session();
       if (session !== null && !this.prewarmed) {
         this.prewarmed = true;
-        void this.userPreferences.loadPreferences().then(() => {
-          void this.reminderService.syncNativeReminders();
-        });
-        void this.workoutService.loadWorkoutsAndHistory();
-        void this.historyService.loadHistory().then(() => {
+        void Promise.allSettled([
+          this.userPreferences.loadPreferences(),
+          this.workoutService.loadWorkoutsAndHistory(),
+          this.historyService.loadHistory(),
+        ]).then(() => {
           void this.reminderService.syncNativeReminders();
         });
         void this.timerService.requestNativePermissionsOnStartup();
@@ -87,6 +87,17 @@ export class App implements OnInit {
     void this.configureNativeStatusBar();
     this.setupKeyboardAutoScroll();
     void this.appUpdate.checkForUpdates(true);
+    if (typeof document !== 'undefined') {
+      const onVisibility = (): void => {
+        if (!document.hidden && this.authService.session() !== null) {
+          void this.reminderService.syncNativeReminders();
+        }
+      };
+      document.addEventListener('visibilitychange', onVisibility);
+      this.destroyRef.onDestroy(() => {
+        document.removeEventListener('visibilitychange', onVisibility);
+      });
+    }
   }
 
   private setupKeyboardAutoScroll(): void {

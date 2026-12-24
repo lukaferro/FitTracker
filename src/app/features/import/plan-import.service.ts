@@ -367,15 +367,14 @@ export class PlanImportService {
         continue;
       }
 
-      // Attach continuation alternative lines (e.g. "oppure Alzate manubri", "/ Cable Fly") to previous exercise
-      const altLineMatch = /^(?:oppure|in alternativa|o|or|\/|alt(?:ernativa)?:?)\s+(.+)$/i.exec(line);
-      if (
-        altLineMatch &&
-        exercises.length > 0 &&
-        !this.looksLikeExerciseLine(altLineMatch[1])
-      ) {
+      // Attach continuation alternative lines (e.g. "oppure Alzate manubri 3x12", "/ Cable Fly") to previous exercise
+      const altLineMatch = /^(?:oppure|in alternativa|o|or|\/|\\|\+|alt(?:ernativa)?\.?:?)\s+(.+)$/i.exec(line);
+      if (altLineMatch && exercises.length > 0) {
         const prev = exercises[exercises.length - 1];
-        const parsedAlt = parseExerciseVariants(altLineMatch[1].trim());
+        const strippedAlt = altLineMatch[1]
+          .replace(/\s+\d+\s*[x×]\s*\d+(?:\s*[-–/]\s*\d+)?(?:\s+\d+\s*(?:s|sec|secondi|min|m|'))?\s*$/i, '')
+          .trim();
+        const parsedAlt = parseExerciseVariants(strippedAlt);
         const merged = getExerciseVariants(prev.name, [
           ...prev.variants,
           parsedAlt.primaryName,
@@ -681,6 +680,16 @@ export class PlanImportService {
     const notesIdx = hasHeader
       ? this.findColIndex(firstRowLower, ['note', 'notes', 'indicazioni'])
       : 4;
+    const variantsIdx = hasHeader
+      ? this.findColIndex(firstRowLower, [
+          'varianti',
+          'variante',
+          'alternative',
+          'alternativa',
+          'variants',
+          'alt',
+        ])
+      : -1;
 
     const dataRows = hasHeader ? rows.slice(1) : rows;
     const result: ImportedExerciseDraft[] = [];
@@ -697,8 +706,23 @@ export class PlanImportService {
       const rawRest = restIdx >= 0 ? cells[restIdx] ?? '' : '';
       const rawMuscle = muscleIdx >= 0 ? cells[muscleIdx] ?? '' : '';
       const rawNotes = notesIdx >= 0 ? cells[notesIdx] ?? '' : '';
+      const rawVariantsCell = variantsIdx >= 0 ? cells[variantsIdx] ?? '' : '';
 
-      const setsRepsCombo = /(\d+)\s*[x×]\s*(\d+(?:\s*[-–]\s*\d+)?)/i.exec(
+      const altRowMatch = /^(?:oppure|in alternativa|o|or|\/|\\|\+|alt(?:ernativa)?\.?:?)\s+(.+)$/i.exec(
+        rawName
+      );
+      if (altRowMatch && result.length > 0) {
+        const prev = result[result.length - 1];
+        const parsedAlt = parseExerciseVariants(altRowMatch[1]);
+        prev.variants = getExerciseVariants(prev.name, [
+          ...prev.variants,
+          parsedAlt.primaryName,
+          ...parsedAlt.variants,
+        ]);
+        continue;
+      }
+
+      const setsRepsCombo = /(\d+)\s*[x×]\s*(\d+(?:\s*[-–/]\s*\d+)?)/i.exec(
         `${rawSets} ${rawReps}`
       );
 
@@ -706,15 +730,23 @@ export class PlanImportService {
         ? Number.parseInt(setsRepsCombo[1], 10)
         : Number.parseInt(rawSets, 10);
       const parsedReps = setsRepsCombo
-        ? setsRepsCombo[2].replace(/\s+/g, '')
-        : rawReps.replace(/\s+/g, '') || '8-12';
+        ? setsRepsCombo[2].replace(/\s+/g, '').replace(/\//g, '-')
+        : rawReps.replace(/\s+/g, '').replace(/\//g, '-') || '8-12';
       const parsedRest =
         this.parseRestSeconds(rawRest) ??
         this.parseRestSeconds(`${rawSets} ${rawReps}`) ??
         90;
 
       const parsedVariants = parseExerciseVariants(rawName);
+      const parsedColVariants = rawVariantsCell
+        ? parseExerciseVariants(rawVariantsCell)
+        : { primaryName: '', variants: [] };
       const primaryName = parsedVariants.primaryName || rawName;
+      const mergedVariants = getExerciseVariants(primaryName, [
+        ...parsedVariants.variants,
+        ...(parsedColVariants.primaryName ? [parsedColVariants.primaryName] : []),
+        ...parsedColVariants.variants,
+      ]);
 
       result.push({
         localId: `csv_${Date.now()}_${i}`,
@@ -724,7 +756,7 @@ export class PlanImportService {
         target_reps: parsedReps,
         rest_seconds: parsedRest,
         notes: rawNotes,
-        variants: parsedVariants.variants,
+        variants: mergedVariants,
       });
     }
 
@@ -740,7 +772,7 @@ export class PlanImportService {
       return null;
     }
 
-    const setsRepsRegex = /(\d+)\s*[x×]\s*(\d+(?:\s*[-–]\s*\d+)?)/i;
+    const setsRepsRegex = /(\d+)\s*[x×]\s*(\d+(?:\s*[-–/]\s*\d+)?)/i;
     const match = setsRepsRegex.exec(cleaned);
 
     if (!match) {
@@ -762,7 +794,7 @@ export class PlanImportService {
     }
 
     const targetSets = Number.parseInt(match[1], 10);
-    const targetReps = match[2].replace(/\s+/g, '');
+    const targetReps = match[2].replace(/\s+/g, '').replace(/\//g, '-');
 
     const rawNamePart = cleaned
       .slice(0, match.index)
@@ -772,13 +804,36 @@ export class PlanImportService {
     const afterMatch = cleaned.slice(match.index + match[0].length);
     const restSeconds = this.parseRestSeconds(afterMatch) ?? 90;
 
-    const trailingPart = afterMatch
-      .replace(/\b\d+\s*(?:s|sec|secondi|min|m|')\b/gi, '')
-      .replace(/^[\s\-–:|]+/, '')
-      .trim();
+    // Extract inline trailing alternatives like "Panca piana 4x8 / Panca manubri 4x8"
+    const inlineAltMatch = /^\s*(?:\/|\\|\||;|oppure|in alternativa|alt\.?|o|or|\+)\s+(.+)$/i.exec(
+      afterMatch.trim()
+    );
+    let inlineVariants: string[] = [];
+    let trailingPart = '';
+
+    if (inlineAltMatch) {
+      const cleanedAlt = inlineAltMatch[1]
+        .replace(/\b\d+\s*[x×]\s*\d+(?:\s*[-–/]\s*\d+)?\b/gi, '')
+        .replace(/\b\d+\s*(?:s|sec|secondi|min|m|')\b/gi, '')
+        .trim();
+      const parsedAlt = parseExerciseVariants(cleanedAlt);
+      inlineVariants = [
+        ...(parsedAlt.primaryName ? [parsedAlt.primaryName] : []),
+        ...parsedAlt.variants,
+      ];
+    } else {
+      trailingPart = afterMatch
+        .replace(/\b\d+\s*(?:s|sec|secondi|min|m|')\b/gi, '')
+        .replace(/^[\s\-–:|]+/, '')
+        .trim();
+    }
 
     const parsedName = parseExerciseVariants(rawNamePart || `Esercizio ${index}`);
     const name = parsedName.primaryName || rawNamePart || `Esercizio ${index}`;
+    const variants = getExerciseVariants(name, [
+      ...parsedName.variants,
+      ...inlineVariants,
+    ]);
 
     return {
       localId: `txt_${Date.now()}_${index}`,
@@ -788,7 +843,7 @@ export class PlanImportService {
       target_reps: targetReps || '8-12',
       rest_seconds: restSeconds,
       notes: trailingPart,
-      variants: parsedName.variants,
+      variants,
     };
   }
 

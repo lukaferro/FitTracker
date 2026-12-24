@@ -8,14 +8,11 @@ import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
-import android.media.AudioAttributes;
-import android.media.RingtoneManager;
-import android.net.Uri;
 import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.PowerManager;
-import android.os.SystemClock;
-import android.view.View;
-import android.widget.RemoteViews;
 import androidx.core.app.NotificationManagerCompat;
 import androidx.core.content.ContextCompat;
 import com.getcapacitor.JSObject;
@@ -23,11 +20,13 @@ import java.util.Locale;
 
 final class RestTimerController {
 
-    static final String CHANNEL_ONGOING = "fittracker_rest_timer_ongoing_v2";
-    static final String CHANNEL_FINISHED = "fittracker_rest_timer_alarm_v3";
+    static final String CHANNEL_ONGOING = "fittracker_rest_timer_live_v3";
+    static final String CHANNEL_FINISHED = "fittracker_rest_timer_alarm_v4";
     private static final String LEGACY_CHANNEL_ONGOING = "fittracker_rest_timer_ongoing";
+    private static final String LEGACY_CHANNEL_ONGOING_V2 = "fittracker_rest_timer_ongoing_v2";
     private static final String LEGACY_CHANNEL_FINISHED = "fittracker_rest_timer_finished";
     private static final String LEGACY_CHANNEL_FINISHED_V2 = "fittracker_rest_timer_finished_v2";
+    private static final String LEGACY_CHANNEL_FINISHED_V3 = "fittracker_rest_timer_alarm_v3";
 
     static final int NOTIFICATION_ID_ONGOING = 2001;
     static final int NOTIFICATION_ID_FINISHED = 2002;
@@ -48,11 +47,46 @@ final class RestTimerController {
     private static final int REQ_ADD_15 = 2103;
     private static final int REQ_SKIP = 2104;
     private static final int REQ_ALARM = 2105;
-    private static final int REQ_OPEN_ONGOING = 2106;
-    private static final int REQ_OPEN_FINISHED = 2107;
-    private static final int REQ_DISMISS_ALARM = 2108;
+    private static final int REQ_OPEN_FLOATING = 2106;
+
+    private static final Handler progressHandler = new Handler(Looper.getMainLooper());
+    private static Runnable progressRunnable;
 
     private RestTimerController() {}
+
+    private static void stopProgressUpdates() {
+        if (progressRunnable != null) {
+            progressHandler.removeCallbacks(progressRunnable);
+            progressRunnable = null;
+        }
+    }
+
+    private static void scheduleNextProgressUpdate(Context context, long remMs) {
+        stopProgressUpdates();
+        final Context appContext = context.getApplicationContext();
+        long delayMs = remMs <= 12_000L ? 1000L : 2500L;
+        progressRunnable = () -> {
+            progressRunnable = null;
+            if (RestTimerNativePlugin.isInForeground()) {
+                return;
+            }
+            RestTimerStore.State current = RestTimerStore.loadNormalizedState(appContext);
+            if (!current.active || current.paused) {
+                return;
+            }
+            long currentRemMs = Math.max(0L, current.endsAt - System.currentTimeMillis());
+            if (currentRemMs <= 0L) {
+                return;
+            }
+            PowerManager pm = (PowerManager) appContext.getSystemService(Context.POWER_SERVICE);
+            if (pm == null || pm.isInteractive()) {
+                showOngoingNotification(appContext, current);
+            } else {
+                scheduleNextProgressUpdate(appContext, currentRemMs);
+            }
+        };
+        progressHandler.postDelayed(progressRunnable, delayMs);
+    }
 
     static RestTimerStore.State start(
         Context context,
@@ -60,6 +94,7 @@ final class RestTimerController {
         String exerciseName,
         String workoutId,
         String exerciseId,
+        String setInfo,
         JSObject labels
     ) {
         int clamped = Math.max(1, Math.min(600, seconds));
@@ -73,6 +108,7 @@ final class RestTimerController {
         s.remainingSeconds = clamped;
         s.totalSeconds = clamped;
         s.exerciseName = exerciseName != null ? exerciseName.trim() : "";
+        s.setInfo = setInfo != null ? setInfo.trim() : "";
         s.workoutId = workoutId != null ? workoutId.trim() : "";
         s.exerciseId = exerciseId != null ? exerciseId.trim() : "";
 
@@ -95,11 +131,11 @@ final class RestTimerController {
 
         RestTimerStore.saveState(context, s);
         ensureChannels(context);
-        cancelNotification(context, NOTIFICATION_ID_FINISHED);
+        RestTimerAlarmService.stopAlarm(context);
         cancelEndAlarm(context);
         scheduleEndAlarm(context, endsAt);
 
-        // Only post the ongoing shade notification when the app is NOT in foreground (#11).
+        // Only post the ongoing Live Update notification when the app is NOT in foreground (#11).
         if (!RestTimerNativePlugin.isInForeground()) {
             showOngoingNotification(context, s);
         } else {
@@ -135,6 +171,7 @@ final class RestTimerController {
         }
 
         RestTimerStore.saveState(context, s);
+        stopProgressUpdates();
         cancelEndAlarm(context);
         if (!RestTimerNativePlugin.isInForeground()) {
             showOngoingNotification(context, s);
@@ -214,9 +251,10 @@ final class RestTimerController {
     }
 
     static RestTimerStore.State cancel(Context context, boolean emitEvent) {
+        stopProgressUpdates();
         cancelEndAlarm(context);
         cancelNotification(context, NOTIFICATION_ID_ONGOING);
-        cancelNotification(context, NOTIFICATION_ID_FINISHED);
+        RestTimerAlarmService.stopAlarm(context);
         RestTimerStore.clearTimerState(context);
         RestTimerStore.State s = RestTimerStore.loadNormalizedState(context);
         if (emitEvent) {
@@ -226,21 +264,22 @@ final class RestTimerController {
     }
 
     static void dismissFinishedAlarm(Context context) {
-        cancelNotification(context, NOTIFICATION_ID_FINISHED);
+        RestTimerAlarmService.stopAlarm(context);
     }
 
     /**
      * Called when app enters foreground (#11 & #1):
-     * Dismisses both ongoing shade timer and any ringing alarm notification immediately.
+     * Dismisses both ongoing Live Update timer and any ringing foreground alarm service immediately.
      */
     static void onAppForegrounded(Context context) {
+        stopProgressUpdates();
         cancelNotification(context, NOTIFICATION_ID_ONGOING);
-        cancelNotification(context, NOTIFICATION_ID_FINISHED);
+        RestTimerAlarmService.stopAlarm(context);
     }
 
     /**
      * Called when app leaves foreground:
-     * Shows the live cyberpunk countdown notification if a rest timer is still active.
+     * Shows the native Samsung One UI Live Update notification if a rest timer is still active.
      */
     static void onAppBackgrounded(Context context) {
         RestTimerStore.State state = RestTimerStore.loadNormalizedState(context);
@@ -262,6 +301,7 @@ final class RestTimerController {
         }
 
         RestTimerStore.clearTimerState(context);
+        stopProgressUpdates();
         cancelNotification(context, NOTIFICATION_ID_ONGOING);
 
         boolean foregroundInteractive = isAppForegroundAndInteractive(context);
@@ -274,9 +314,10 @@ final class RestTimerController {
                         PowerManager.PARTIAL_WAKE_LOCK,
                         "fittracker:rest_timer_alarm"
                     );
-                    wakeLock.acquire(3000L);
+                    wakeLock.acquire(5000L);
                 }
-                showFinishedNotification(context, s);
+                ensureChannels(context);
+                RestTimerAlarmService.startAlarm(context, s);
             } finally {
                 if (wakeLock != null && wakeLock.isHeld()) {
                     try {
@@ -305,8 +346,10 @@ final class RestTimerController {
         }
 
         nm.deleteNotificationChannel(LEGACY_CHANNEL_ONGOING);
+        nm.deleteNotificationChannel(LEGACY_CHANNEL_ONGOING_V2);
         nm.deleteNotificationChannel(LEGACY_CHANNEL_FINISHED);
         nm.deleteNotificationChannel(LEGACY_CHANNEL_FINISHED_V2);
+        nm.deleteNotificationChannel(LEGACY_CHANNEL_FINISHED_V3);
 
         if (nm.getNotificationChannel(CHANNEL_ONGOING) == null) {
             NotificationChannel ongoing = new NotificationChannel(
@@ -314,7 +357,7 @@ final class RestTimerController {
                 "Timer recupero attivo",
                 NotificationManager.IMPORTANCE_DEFAULT
             );
-            ongoing.setDescription("Conto alla rovescia del recupero tra le serie");
+            ongoing.setDescription("Notifica live di recupero con barra di avanzamento e comandi rapidi");
             ongoing.setSound(null, null);
             ongoing.enableVibration(false);
             ongoing.setShowBadge(false);
@@ -322,35 +365,16 @@ final class RestTimerController {
             nm.createNotificationChannel(ongoing);
         }
 
-        if (nm.getNotificationChannel(CHANNEL_FINISHED) == null) {
-            NotificationChannel finished = new NotificationChannel(
-                CHANNEL_FINISHED,
-                "Sveglia fine recupero",
-                NotificationManager.IMPORTANCE_HIGH
-            );
-            finished.setDescription("Avviso sonoro tipo sveglia al termine del recupero");
-            Uri soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM);
-            if (soundUri == null) {
-                soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE);
-            }
-            if (soundUri == null) {
-                soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
-            }
-            AudioAttributes audioAttrs = new AudioAttributes.Builder()
-                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                .setUsage(AudioAttributes.USAGE_ALARM)
-                .build();
-            finished.setSound(soundUri, audioAttrs);
-            finished.enableVibration(true);
-            finished.setVibrationPattern(new long[] { 0L, 500L, 250L, 500L, 250L, 500L });
-            finished.enableLights(true);
-            finished.setLightColor(0xFF06B6D4);
-            finished.setBypassDnd(false);
-            finished.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
-            nm.createNotificationChannel(finished);
-        }
+        RestTimerAlarmService.ensureSilentAlarmChannel(context);
     }
 
+    /**
+     * Native Samsung One UI Live Updates notification (Issue #6):
+     * - NO RemoteViews (`setCustomContentView` / `setCustomBigContentView`)
+     * - NO `setColorized(true)`
+     * - Uses `Notification.ProgressStyle` on API 36+ with `setRequestPromotedOngoing(true)`
+     * - System-managed chronometer countdown (`setWhen` + `setUsesChronometer` + `setChronometerCountDown`)
+     */
     static void showOngoingNotification(Context context, RestTimerStore.State state) {
         if (!canPostNotifications(context)) {
             return;
@@ -361,192 +385,117 @@ final class RestTimerController {
             return;
         }
 
-        String title =
+        String baseName =
             state.exerciseName != null && !state.exerciseName.trim().isEmpty()
                 ? state.exerciseName.trim()
                 : state.labelFallbackTitle;
+        String title =
+            state.setInfo != null && !state.setInfo.trim().isEmpty()
+                ? baseName + " · " + state.setInfo.trim()
+                : baseName;
 
-        RemoteViews collapsed = buildTimerRemoteViews(
-            context,
-            state,
-            title,
-            R.layout.notification_rest_timer_collapsed,
-            false
-        );
-        RemoteViews expanded = buildTimerRemoteViews(
-            context,
-            state,
-            title,
-            R.layout.notification_rest_timer_expanded,
-            true
-        );
+        int totalMs = Math.max(1000, Math.max(1, state.totalSeconds) * 1000);
+        int remMs = state.paused
+            ? Math.max(0, state.remainingSeconds) * 1000
+            : (int) Math.max(0L, state.endsAt - System.currentTimeMillis());
+        int elapsedMs = Math.max(0, Math.min(totalMs, totalMs - remMs));
 
-        String fallbackBody = !state.paused
+        int accentColor = (state.paused || remMs <= 10_000) ? 0xFFF59E0B : 0xFF22D3EE;
+        String contentText = !state.paused
             ? state.labelRunningSubtitle
-            : state.labelPausedPrefix + " " + formatMinutesSeconds(state.remainingSeconds);
+            : state.labelPausedPrefix + " · " + formatMinutesSeconds(state.remainingSeconds);
 
         Notification.Builder builder = new Notification.Builder(context, CHANNEL_ONGOING)
-            .setSmallIcon(R.drawable.ic_stat_lf)
-            .setColor(0xFF06B6D4)
+            .setSmallIcon(R.drawable.ic_stat_dumbbell)
+            .setColor(accentColor)
             .setContentTitle(title)
-            .setContentText(fallbackBody)
-            .setStyle(new Notification.DecoratedCustomViewStyle())
-            .setCustomContentView(collapsed)
-            .setCustomBigContentView(expanded)
+            .setContentText(contentText)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
-            .setCategory(Notification.CATEGORY_STOPWATCH)
-            .setContentIntent(
-                buildOpenWorkoutPendingIntent(
-                    context,
-                    state.workoutId,
-                    state.exerciseId,
-                    REQ_OPEN_ONGOING
+            .setCategory(Notification.CATEGORY_PROGRESS)
+            .setContentIntent(buildFloatingTimerPendingIntent(context));
+
+        if (!state.paused) {
+            builder
+                .setWhen(state.endsAt)
+                .setShowWhen(true)
+                .setUsesChronometer(true)
+                .setChronometerCountDown(true);
+        } else {
+            builder
+                .setShowWhen(false)
+                .setUsesChronometer(false);
+        }
+
+        if (Build.VERSION.SDK_INT >= 36) {
+            builder.setRequestPromotedOngoing(true);
+            Bundle extras = new Bundle();
+            extras.putBoolean("android.requestPromotedOngoing", true);
+            builder.addExtras(extras);
+
+            if (state.paused) {
+                builder.setShortCriticalText(formatMinutesSeconds(state.remainingSeconds));
+            }
+
+            Notification.ProgressStyle progressStyle = new Notification.ProgressStyle()
+                .setStyledByProgress(false)
+                .addProgressSegment(
+                    new Notification.ProgressStyle.Segment(totalMs).setColor(accentColor)
                 )
+                .setProgress(elapsedMs)
+                .setProgressIndeterminate(false);
+            builder.setStyle(progressStyle);
+        } else {
+            int totalSecs = Math.max(1, state.totalSeconds);
+            int remSecs = (int) Math.max(0, Math.round(remMs / 1000.0));
+            int elapsedSecs = Math.max(0, Math.min(totalSecs, totalSecs - remSecs));
+            builder.setProgress(totalSecs, elapsedSecs, false);
+        }
+
+        // Native quick actions: Pause/Resume, +15s, Skip
+        if (!state.paused) {
+            builder.addAction(
+                new Notification.Action.Builder(
+                    R.drawable.ic_notif_pause,
+                    state.labelPause,
+                    buildReceiverPendingIntent(context, ACTION_PAUSE, REQ_PAUSE)
+                ).build()
             );
+        } else {
+            builder.addAction(
+                new Notification.Action.Builder(
+                    R.drawable.ic_notif_play,
+                    state.labelResume,
+                    buildReceiverPendingIntent(context, ACTION_RESUME, REQ_RESUME)
+                ).build()
+            );
+        }
+        builder.addAction(
+            new Notification.Action.Builder(
+                R.drawable.ic_notif_plus15,
+                state.labelAdd15,
+                buildReceiverPendingIntent(context, ACTION_ADD_15, REQ_ADD_15)
+            ).build()
+        );
+        builder.addAction(
+            new Notification.Action.Builder(
+                R.drawable.ic_notif_skip,
+                state.labelSkip,
+                buildReceiverPendingIntent(context, ACTION_SKIP, REQ_SKIP)
+            ).build()
+        );
 
         try {
             nm.notify(NOTIFICATION_ID_ONGOING, builder.build());
         } catch (SecurityException ignored) {
             // Permission may have been revoked in system settings
         }
-    }
 
-    private static RemoteViews buildTimerRemoteViews(
-        Context context,
-        RestTimerStore.State state,
-        String title,
-        int layoutResId,
-        boolean expanded
-    ) {
-        RemoteViews views = new RemoteViews(context.getPackageName(), layoutResId);
-        views.setTextViewText(R.id.notif_exercise_title, title);
-
-        if (!state.paused) {
-            long remainingMs = Math.max(0L, state.endsAt - System.currentTimeMillis());
-            long chronometerBase = SystemClock.elapsedRealtime() + remainingMs;
-            views.setViewVisibility(R.id.notif_chronometer, View.VISIBLE);
-            views.setViewVisibility(R.id.notif_paused_time, View.GONE);
-            views.setChronometer(R.id.notif_chronometer, chronometerBase, null, true);
-            views.setChronometerCountDown(R.id.notif_chronometer, true);
-
-            views.setTextViewText(R.id.notif_status_badge, state.labelRunningSubtitle);
-            views.setTextColor(R.id.notif_status_badge, 0xFF22D3EE);
-
-            views.setInt(
-                R.id.notif_btn_pause_resume,
-                "setBackgroundResource",
-                R.drawable.bg_notif_btn_hud
-            );
-            views.setImageViewResource(R.id.notif_btn_pause_resume_icon, R.drawable.ic_notif_pause);
-            views.setOnClickPendingIntent(
-                R.id.notif_btn_pause_resume,
-                buildReceiverPendingIntent(context, ACTION_PAUSE, REQ_PAUSE)
-            );
-            if (expanded) {
-                views.setTextViewText(R.id.notif_label_pause_resume, state.labelPause);
-            }
+        if (!state.paused && !RestTimerNativePlugin.isInForeground() && remMs > 0) {
+            scheduleNextProgressUpdate(context, remMs);
         } else {
-            String formatted = formatMinutesSeconds(state.remainingSeconds);
-            views.setChronometer(
-                R.id.notif_chronometer,
-                SystemClock.elapsedRealtime(),
-                null,
-                false
-            );
-            views.setViewVisibility(R.id.notif_chronometer, View.GONE);
-            views.setViewVisibility(R.id.notif_paused_time, View.VISIBLE);
-            views.setTextViewText(R.id.notif_paused_time, formatted);
-
-            views.setTextViewText(R.id.notif_status_badge, state.labelPausedPrefix);
-            views.setTextColor(R.id.notif_status_badge, 0xFFF59E0B);
-
-            views.setInt(
-                R.id.notif_btn_pause_resume,
-                "setBackgroundResource",
-                R.drawable.bg_notif_btn_paused
-            );
-            views.setImageViewResource(R.id.notif_btn_pause_resume_icon, R.drawable.ic_notif_play);
-            views.setOnClickPendingIntent(
-                R.id.notif_btn_pause_resume,
-                buildReceiverPendingIntent(context, ACTION_RESUME, REQ_RESUME)
-            );
-            if (expanded) {
-                views.setTextViewText(R.id.notif_label_pause_resume, state.labelResume);
-            }
-        }
-
-        views.setOnClickPendingIntent(
-            R.id.notif_btn_add15,
-            buildReceiverPendingIntent(context, ACTION_ADD_15, REQ_ADD_15)
-        );
-        views.setOnClickPendingIntent(
-            R.id.notif_btn_skip,
-            buildReceiverPendingIntent(context, ACTION_SKIP, REQ_SKIP)
-        );
-
-        if (expanded) {
-            views.setTextViewText(R.id.notif_label_add15, state.labelAdd15);
-            views.setTextViewText(R.id.notif_label_skip, state.labelSkip);
-        }
-
-        return views;
-    }
-
-    private static void showFinishedNotification(Context context, RestTimerStore.State state) {
-        if (!canPostNotifications(context)) {
-            return;
-        }
-        ensureChannels(context);
-        NotificationManager nm = context.getSystemService(NotificationManager.class);
-        if (nm == null) {
-            return;
-        }
-
-        String exercise = state.exerciseName != null ? state.exerciseName.trim() : "";
-        String body = !exercise.isEmpty()
-            ? String.format(Locale.getDefault(), state.labelFinishedBodyWithExercise, exercise)
-            : state.labelFinishedBody;
-
-        PendingIntent openIntent = buildOpenWorkoutPendingIntent(
-            context,
-            state.workoutId,
-            state.exerciseId,
-            REQ_OPEN_FINISHED
-        );
-        PendingIntent dismissIntent = buildReceiverPendingIntent(
-            context,
-            ACTION_DISMISS_ALARM,
-            REQ_DISMISS_ALARM
-        );
-
-        Notification.Action stopAction = new Notification.Action.Builder(
-            R.drawable.ic_notif_skip,
-            state.labelStopAlarm,
-            dismissIntent
-        ).build();
-
-        Notification.Builder builder = new Notification.Builder(context, CHANNEL_FINISHED)
-            .setSmallIcon(R.drawable.ic_stat_lf)
-            .setColor(0xFFF59E0B)
-            .setContentTitle(state.labelFinishedTitle)
-            .setContentText(body)
-            .setAutoCancel(true)
-            .setOnlyAlertOnce(false)
-            .setVisibility(Notification.VISIBILITY_PUBLIC)
-            .setCategory(Notification.CATEGORY_ALARM)
-            .setContentIntent(openIntent)
-            .setFullScreenIntent(openIntent, true)
-            .addAction(stopAction);
-
-        Notification notification = builder.build();
-        notification.flags |= Notification.FLAG_INSISTENT;
-
-        try {
-            nm.notify(NOTIFICATION_ID_FINISHED, notification);
-        } catch (SecurityException ignored) {
-            // Permission may have been revoked in system settings
+            stopProgressUpdates();
         }
     }
 
@@ -622,28 +571,16 @@ final class RestTimerController {
         );
     }
 
-    private static PendingIntent buildOpenWorkoutPendingIntent(
-        Context context,
-        String workoutId,
-        String exerciseId,
-        int requestCode
-    ) {
-        Intent intent = new Intent(context, MainActivity.class);
-        intent.setAction(ACTION_OPEN_WORKOUT);
+    private static PendingIntent buildFloatingTimerPendingIntent(Context context) {
+        Intent intent = new Intent(context, RestTimerFloatingActivity.class);
         intent.addFlags(
             Intent.FLAG_ACTIVITY_NEW_TASK
                 | Intent.FLAG_ACTIVITY_SINGLE_TOP
                 | Intent.FLAG_ACTIVITY_CLEAR_TOP
         );
-        if (workoutId != null && !workoutId.trim().isEmpty()) {
-            intent.putExtra(EXTRA_WORKOUT_ID, workoutId.trim());
-        }
-        if (exerciseId != null && !exerciseId.trim().isEmpty()) {
-            intent.putExtra(EXTRA_EXERCISE_ID, exerciseId.trim());
-        }
         return PendingIntent.getActivity(
             context,
-            requestCode,
+            REQ_OPEN_FLOATING,
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
         );

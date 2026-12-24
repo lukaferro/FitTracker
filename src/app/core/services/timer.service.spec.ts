@@ -166,16 +166,23 @@ describe('TimerService (Web)', () => {
     expect(service.isUrgent()).toBe(false);
   });
 
-  it('marks timer as urgent in the last 5 seconds and completes at 0', () => {
-    service.start(10, 'Lat Machine');
-    vi.advanceTimersByTime(5000);
-    expect(service.remainingSeconds()).toBe(5);
+  it('marks timer as urgent in the last 10 seconds and shows finished pulse at 0', () => {
+    service.start(12, 'Lat Machine');
+    expect(service.isUrgent()).toBe(false);
+
+    vi.advanceTimersByTime(2000);
+    expect(service.remainingSeconds()).toBe(10);
     expect(service.isUrgent()).toBe(true);
 
-    vi.advanceTimersByTime(5200);
-    expect(service.isActive()).toBe(false);
+    vi.advanceTimersByTime(10200);
+    expect(service.justCompleted()).toBe(true);
+    expect(service.isActive()).toBe(true);
     expect(service.isRunning()).toBe(false);
     expect(service.remainingSeconds()).toBe(0);
+
+    vi.advanceTimersByTime(2600);
+    expect(service.justCompleted()).toBe(false);
+    expect(service.isActive()).toBe(false);
   });
 
   it('supports addSeconds (+15 / -15) and skip', () => {

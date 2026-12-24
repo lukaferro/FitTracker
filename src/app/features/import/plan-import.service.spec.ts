@@ -234,4 +234,35 @@ describe('PlanImportService', () => {
     expect(xlsxRes.drafts[0].exercises[0].name).toBe('Alzate cavi');
     expect(xlsxRes.drafts[0].exercises[0].variants).toEqual(['Alzate manubri']);
   });
+
+  it('handles inline sets×reps alternatives, continuation lines with sets, 4x8/10 reps, and variants column (#5)', () => {
+    const inlineText = [
+      'Upper B',
+      'Panca piana 4x8/10 / Panca manubri 4x8 120s',
+      'oppure Chest press 3x10',
+    ].join('\n');
+    const inlineRes = service.parseTextOrCsv(inlineText);
+    expect(inlineRes.exercises).toHaveLength(1);
+    expect(inlineRes.exercises[0].name).toBe('Panca piana');
+    expect(inlineRes.exercises[0].target_sets).toBe(4);
+    expect(inlineRes.exercises[0].target_reps).toBe('8-10');
+    expect(inlineRes.exercises[0].variants).toEqual([
+      'Panca manubri',
+      'Chest press',
+    ]);
+
+    const csvWithVariantsCol = [
+      'Esercizio;Serie;Ripetizioni;Recupero;Varianti',
+      'Lat machine;4;10-12;90;Trazioni / Pull-down',
+      '/ Pulley alto;;;;',
+    ].join('\n');
+    const colRes = service.parseTextOrCsv(csvWithVariantsCol, 'Dorso.csv');
+    expect(colRes.exercises).toHaveLength(1);
+    expect(colRes.exercises[0].name).toBe('Lat machine');
+    expect(colRes.exercises[0].variants).toEqual([
+      'Trazioni',
+      'Pull-down',
+      'Pulley alto',
+    ]);
+  });
 });

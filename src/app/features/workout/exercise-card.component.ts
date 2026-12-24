@@ -15,6 +15,8 @@ import {
   ExerciseHistorySummary,
   formatRestTime,
   normalizeVariantName,
+  parseExerciseVariants,
+  SetRestorationMeta,
 } from '../../core/models';
 import { I18nService } from '../shared/i18n.service';
 
@@ -27,6 +29,12 @@ export interface SetFieldChangeEvent {
 export interface AdHocVariantEvent {
   name: string;
   saveToPlan: boolean;
+}
+
+export interface LegacyVariantMigrationEvent {
+  exerciseId: string;
+  primaryName: string;
+  variants: string[];
 }
 
 @Component({
@@ -186,7 +194,65 @@ export interface AdHocVariantEvent {
           >
             {{ i18n.t('workout.addVariant') }}
           </button>
+
+          @if (legacyParsedVariants().variants.length > 0 && !showInlineMigration()) {
+            <button
+              type="button"
+              (click)="openInlineMigration()"
+              class="spring-interact min-h-9 rounded-sm border border-secondary/60 bg-secondary-container/35 px-2.5 font-mono text-[10px] font-bold text-secondary uppercase"
+            >
+              {{ i18n.t('migration.inlineChip') }} → {{ i18n.t('migration.splitNowBtn') }}
+            </button>
+          }
         </div>
+
+        @if (showInlineMigration()) {
+          <div class="flex flex-col gap-2 rounded-sm border border-secondary/60 bg-secondary-container/20 p-2.5">
+            <span class="font-mono text-[10px] font-bold tracking-wider text-secondary uppercase">
+              {{ i18n.t('migration.title') }}
+            </span>
+            <p class="font-body text-[11px] text-on-surface-variant">
+              {{ i18n.t('migration.desc') }}
+            </p>
+            <input
+              type="text"
+              [value]="inlinePrimaryName()"
+              (input)="onInlinePrimaryInput($event)"
+              class="min-h-9 w-full rounded-sm border border-tertiary/50 bg-surface-container px-2 font-body text-[12px] font-bold text-on-surface outline-none focus:border-tertiary"
+            />
+            <div class="flex flex-col gap-1">
+              @for (v of inlineVariants(); track $index; let vIdx = $index) {
+                <div class="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    (click)="swapInlinePrimary(vIdx)"
+                    [title]="i18n.t('import.swapPrimary')"
+                    class="spring-interact flex min-h-8 min-w-8 shrink-0 items-center justify-center rounded-sm border border-tertiary/50 bg-tertiary-container/40 font-mono text-[12px] font-bold text-tertiary"
+                  >
+                    ⇄
+                  </button>
+                  <span class="flex-1 truncate font-body text-[12px] text-on-surface">{{ v }}</span>
+                </div>
+              }
+            </div>
+            <div class="flex justify-end gap-1.5">
+              <button
+                type="button"
+                (click)="showInlineMigration.set(false)"
+                class="spring-interact min-h-9 rounded-sm border border-outline-variant bg-surface-container px-2.5 font-mono text-[10px] font-bold text-on-surface-variant uppercase"
+              >
+                {{ i18n.t('char.cancel') }}
+              </button>
+              <button
+                type="button"
+                (click)="confirmInlineMigration()"
+                class="spring-interact min-h-9 rounded-sm bg-secondary px-3 font-mono text-[10px] font-bold text-on-secondary uppercase"
+              >
+                {{ i18n.t('migration.confirmBtn') }}
+              </button>
+            </div>
+          </div>
+        }
 
         @if (showAdHocVariantForm()) {
           <div
@@ -289,6 +355,36 @@ export interface AdHocVariantEvent {
         </div>
       }
 
+      <!-- Set Restoration & Warm-up Provenance Banner (#17) -->
+      @if (restorationBannerText(); as bannerText) {
+        <div
+          class="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-sm border px-3 py-2"
+          [class]="
+            restorationMeta()?.hasWarmupFromHistory
+              ? 'border-secondary/50 bg-secondary-container/25 text-secondary'
+              : 'border-primary/45 bg-primary-container/20 text-primary'
+          "
+        >
+          <div class="flex min-w-0 flex-1 basis-48 items-start gap-1.5">
+            <span class="material-symbols-outlined mt-0.5 shrink-0 text-[15px]" aria-hidden="true">
+              {{ restorationMeta()?.hasWarmupFromHistory ? 'local_fire_department' : 'history' }}
+            </span>
+            <span class="font-body text-[12px] leading-snug break-words whitespace-normal">
+              {{ bannerText }}
+            </span>
+          </div>
+          @if (restorationMeta()?.differsFromPlan) {
+            <button
+              type="button"
+              (click)="resetToPlanSets.emit()"
+              class="spring-interact shrink-0 rounded-sm border border-current px-2 py-1 font-mono text-[10px] font-bold uppercase"
+            >
+              {{ i18n.t('workout.resetPlanSetsPrefix') }} {{ exercise().target_sets }} {{ i18n.t('workout.resetPlanSetsSuffix') }}
+            </button>
+          }
+        </div>
+      }
+
       <!-- Table Column Headers -->
       <div
         class="mt-4 grid grid-cols-12 items-center gap-1.5 px-1 font-mono text-[11px] font-semibold tracking-wider text-on-surface-variant uppercase"
@@ -302,7 +398,7 @@ export interface AdHocVariantEvent {
 
       <!-- Set Rows -->
       <div class="mt-2 flex flex-col gap-2">
-        @for (row of sets(); track row.localId) {
+        @for (row of sets(); track row.localId; let rowIdx = $index) {
           <div class="flex flex-col gap-1">
             <div
               class="relative grid grid-cols-12 items-center gap-1.5 overflow-hidden rounded-sm border p-1 transition-colors duration-150"
@@ -310,7 +406,9 @@ export interface AdHocVariantEvent {
               [class]="
                 row.completed
                   ? 'border-tertiary/50 bg-tertiary-container/35'
-                  : 'border-outline-variant/60 bg-surface-container-low/50'
+                  : row.isWarmup
+                    ? 'border-secondary/45 bg-secondary-container/15'
+                    : 'border-outline-variant/60 bg-surface-container-low/50'
               "
             >
               <!-- Arcade Laser Wave Sweep on Completion -->
@@ -326,7 +424,7 @@ export interface AdHocVariantEvent {
                 type="button"
                 (click)="warmupToggled.emit(row.localId)"
                 title="Tocca per segnare riscaldamento"
-                class="spring-interact relative col-span-2 flex min-h-12 items-center justify-center rounded-sm font-mono text-[14px] font-bold tabular-nums"
+                class="spring-interact relative col-span-2 flex min-h-12 flex-col items-center justify-center rounded-sm font-mono text-[14px] leading-none font-bold tabular-nums"
                 [class]="
                   row.isWarmup
                     ? 'bg-secondary-container/70 text-secondary'
@@ -336,9 +434,12 @@ export interface AdHocVariantEvent {
                 "
               >
                 @if (row.isWarmup) {
-                  W
+                  <span>W</span>
+                  <span class="mt-0.5 text-[9px] font-semibold tracking-wider uppercase">
+                    {{ i18n.t('workout.warmupTag') }}
+                  </span>
                 } @else {
-                  {{ paddedSet(row.setNumber) }}
+                  {{ workingSetLabel(rowIdx) }}
                 }
               </button>
 
@@ -435,7 +536,7 @@ export interface AdHocVariantEvent {
             <!-- Next-Set Rule-Based Suggestion Hint (#3) -->
             @if (!row.completed && row.suggestion; as sug) {
               <div
-                class="flex items-center justify-between gap-2 rounded-sm border px-2.5 py-1.5"
+                class="flex flex-wrap items-start justify-between gap-2 rounded-sm border px-2.5 py-2"
                 [class]="
                   sug.action === 'increase_weight'
                     ? 'border-tertiary/50 bg-tertiary-container/25 text-tertiary'
@@ -444,8 +545,8 @@ export interface AdHocVariantEvent {
                       : 'border-primary/40 bg-primary-container/20 text-primary'
                 "
               >
-                <div class="flex min-w-0 items-center gap-1.5">
-                  <span class="material-symbols-outlined shrink-0 text-[14px]" aria-hidden="true">
+                <div class="flex min-w-0 flex-1 basis-48 items-start gap-1.5">
+                  <span class="material-symbols-outlined mt-0.5 shrink-0 text-[15px]" aria-hidden="true">
                     {{
                       sug.action === 'increase_weight'
                         ? 'trending_up'
@@ -454,7 +555,7 @@ export interface AdHocVariantEvent {
                           : 'tips_and_updates'
                     }}
                   </span>
-                  <span class="truncate font-body text-[11px] leading-tight">
+                  <span class="font-body text-[12px] leading-snug break-words whitespace-normal">
                     <strong class="font-mono text-[10px] uppercase">{{ i18n.t('workout.nextSuggestion') }} {{ sug.weightKg }}×{{ sug.reps }}:</strong>
                     {{ i18n.lang() === 'en' ? sug.reasonEn : sug.reasonIt }}
                   </span>
@@ -464,7 +565,7 @@ export interface AdHocVariantEvent {
                   <button
                     type="button"
                     (click)="suggestionApplied.emit(row.localId)"
-                    class="spring-interact shrink-0 rounded-sm border border-current px-2 py-0.5 font-mono text-[10px] font-bold uppercase"
+                    class="spring-interact shrink-0 self-center rounded-sm border border-current px-2.5 py-1 font-mono text-[10px] font-bold uppercase min-h-8"
                   >
                     {{ i18n.t('workout.applySuggestion') }}
                   </button>
@@ -475,8 +576,16 @@ export interface AdHocVariantEvent {
         }
       </div>
 
-      <!-- Footer: Quick Add / Remove Set -->
+      <!-- Footer: Quick Add / Add Warm-up / Remove Set -->
       <div class="mt-3 flex items-center justify-between gap-2">
+        <button
+          type="button"
+          (click)="addWarmupSet.emit(exercise().id)"
+          class="spring-interact flex min-h-12 items-center justify-center gap-1 rounded-sm border border-dashed border-secondary/50 bg-secondary-container/15 px-3 font-mono text-[11px] font-semibold tracking-wider text-secondary uppercase hover:border-secondary"
+        >
+          <span>{{ i18n.t('workout.addWarmup') }}</span>
+        </button>
+
         <button
           type="button"
           (click)="setAdded.emit(exercise().id)"
@@ -516,14 +625,18 @@ export class ExerciseCardComponent {
   readonly canMoveUp = input<boolean>(false);
   readonly canMoveDown = input<boolean>(false);
   readonly completionPulse = input<number>(0);
+  readonly restorationMeta = input<SetRestorationMeta | undefined>(undefined);
 
   readonly fieldChanged = output<SetFieldChangeEvent>();
   readonly setToggled = output<string>();
   readonly warmupToggled = output<string>();
   readonly setAdded = output<string>();
+  readonly addWarmupSet = output<string>();
+  readonly resetToPlanSets = output<void>();
   readonly lastSetRemoved = output<string>();
   readonly variantSelected = output<string | null>();
   readonly adHocVariantAdded = output<AdHocVariantEvent>();
+  readonly legacyVariantsMigrated = output<LegacyVariantMigrationEvent>();
   readonly sessionNoteChanged = output<string>();
   readonly moveUp = output<void>();
   readonly moveDown = output<void>();
@@ -534,7 +647,33 @@ export class ExerciseCardComponent {
   protected readonly showAdHocVariantForm = signal(false);
   protected readonly adHocVariantInput = signal('');
   protected readonly saveAdHocToPlan = signal(false);
+  protected readonly showInlineMigration = signal(false);
+  protected readonly inlinePrimaryName = signal('');
+  protected readonly inlineVariants = signal<string[]>([]);
   protected readonly isCelebrating = signal(false);
+
+  protected readonly legacyParsedVariants = computed(() =>
+    parseExerciseVariants(this.exercise().name)
+  );
+
+  protected readonly restorationBannerText = computed<string | null>(() => {
+    const meta = this.restorationMeta();
+    if (!meta || meta.source !== 'history') {
+      return null;
+    }
+    const isEn = this.i18n.lang() === 'en';
+    if (meta.hasWarmupFromHistory) {
+      return isEn
+        ? `Restored from last session: ${meta.restoredWarmupCount} warm-up (W) + ${meta.restoredWorkingCount} working sets (plan: ${meta.planTargetSets} sets)`
+        : `Ripristinato dall'ultima volta: ${meta.restoredWarmupCount} riscaldamento (W) + ${meta.restoredWorkingCount} serie allenamento (scheda: ${meta.planTargetSets} serie)`;
+    }
+    if (meta.differsFromPlan) {
+      return isEn
+        ? `Last session history: ${meta.restoredWorkingCount} working sets (plan: ${meta.planTargetSets})`
+        : `Storico ultima volta: ${meta.restoredWorkingCount} serie allenamento (scheda: ${meta.planTargetSets})`;
+    }
+    return null;
+  });
 
   private lastSeenPulse = 0;
   private celebrateTimeout: ReturnType<typeof setTimeout> | null = null;
@@ -609,6 +748,58 @@ export class ExerciseCardComponent {
 
   protected paddedSet(num: number): string {
     return String(num).padStart(2, '0');
+  }
+
+  protected workingSetLabel(rowIdx: number): string {
+    const rows = this.sets();
+    let count = 0;
+    for (let i = 0; i <= rowIdx && i < rows.length; i += 1) {
+      if (!rows[i].isWarmup) {
+        count += 1;
+      }
+    }
+    return String(Math.max(1, count)).padStart(2, '0');
+  }
+
+  protected openInlineMigration(): void {
+    const parsed = this.legacyParsedVariants();
+    if (parsed.variants.length === 0) {
+      return;
+    }
+    this.inlinePrimaryName.set(parsed.primaryName);
+    this.inlineVariants.set([...parsed.variants]);
+    this.showInlineMigration.set(true);
+  }
+
+  protected onInlinePrimaryInput(event: Event): void {
+    this.inlinePrimaryName.set((event.target as HTMLInputElement).value);
+  }
+
+  protected swapInlinePrimary(idx: number): void {
+    const list = this.inlineVariants();
+    const chosen = list[idx]?.trim();
+    if (!chosen) {
+      return;
+    }
+    const prevPrimary = this.inlinePrimaryName().trim();
+    this.inlinePrimaryName.set(chosen);
+    this.inlineVariants.set(list.map((v, i) => (i === idx ? prevPrimary : v)));
+  }
+
+  protected confirmInlineMigration(): void {
+    const primaryName = this.inlinePrimaryName().trim().replace(/\s+/g, ' ');
+    const variants = this.inlineVariants()
+      .map((v) => v.trim().replace(/\s+/g, ' '))
+      .filter((v) => v.length > 0 && v.toLowerCase() !== primaryName.toLowerCase());
+    if (!primaryName || variants.length === 0) {
+      return;
+    }
+    this.legacyVariantsMigrated.emit({
+      exerciseId: this.exercise().id,
+      primaryName,
+      variants,
+    });
+    this.showInlineMigration.set(false);
   }
 
   protected formatRest(seconds: number): string {

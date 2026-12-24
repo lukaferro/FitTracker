@@ -14,10 +14,11 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
-import java.net.HttpURLConnection;
 import java.net.URL;
+import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import javax.net.ssl.HttpsURLConnection;
 
 @CapacitorPlugin(name = "AppUpdater")
 public class AppUpdaterPlugin extends Plugin {
@@ -29,6 +30,11 @@ public class AppUpdaterPlugin extends Plugin {
         String apkUrl = call.getString("url");
         if (apkUrl == null || apkUrl.trim().isEmpty()) {
             call.reject("Missing APK download URL.");
+            return;
+        }
+        String trimmedUrl = apkUrl.trim();
+        if (!trimmedUrl.toLowerCase(Locale.US).startsWith("https://")) {
+            call.reject("Only HTTPS update URLs are allowed.");
             return;
         }
 
@@ -52,7 +58,7 @@ public class AppUpdaterPlugin extends Plugin {
         }
 
         executor.execute(() -> {
-            HttpURLConnection conn = null;
+            HttpsURLConnection conn = null;
             try {
                 File updatesDir = new File(context.getCacheDir(), "updates");
                 if (!updatesDir.exists() && !updatesDir.mkdirs()) {
@@ -60,8 +66,8 @@ public class AppUpdaterPlugin extends Plugin {
                 }
                 File apkFile = new File(updatesDir, "fittracker-update.apk");
 
-                URL url = new URL(apkUrl.trim());
-                conn = (HttpURLConnection) url.openConnection();
+                URL url = new URL(trimmedUrl);
+                conn = (HttpsURLConnection) url.openConnection();
                 conn.setInstanceFollowRedirects(true);
                 conn.setConnectTimeout(15000);
                 conn.setReadTimeout(60000);

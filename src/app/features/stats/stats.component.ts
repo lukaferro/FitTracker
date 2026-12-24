@@ -21,6 +21,10 @@ import {
 } from '../../core/models';
 import { AiCoachService } from '../../core/services/ai-coach.service';
 import { ReminderService } from '../../core/services/reminder.service';
+import {
+  NativePermissionStatus,
+  TimerService,
+} from '../../core/services/timer.service';
 import { UserPreferencesService } from '../../core/services/user-preferences.service';
 import { WorkoutService } from '../../core/services/workout.service';
 import { HistoryService } from '../history/history.service';
@@ -648,15 +652,78 @@ import { computePlayerRpgProfile } from '../shared/rpg-stats.util';
                 <p class="px-1 font-mono text-[10px] text-on-surface-variant">
                   {{ i18n.t('stats.remindersAntiSpam') }}
                 </p>
+
+                <!-- Next Scheduled Reminder Preview (#9) -->
+                <div class="rounded-sm border border-outline-variant/70 bg-surface-container/80 px-3 py-2 font-mono text-[11px] text-on-surface-variant">
+                  <span class="font-bold text-tertiary uppercase">{{ i18n.t('stats.remindersNextPreview') }}:</span>
+                  {{ nextReminderPreview() }}
+                </div>
+
+                <!-- Native Permission Diagnostics (#9 & #1) -->
+                @if (permissionStatus(); as perm) {
+                  <div class="flex flex-col gap-1.5 rounded-sm border border-outline-variant/70 bg-surface-container/80 p-2.5">
+                    <div class="flex items-center justify-between gap-2 font-mono text-[10px]">
+                      <span [class]="perm.notificationsGranted ? 'text-tertiary' : 'text-error'">
+                        ● {{ i18n.t('stats.permNotifications') }}: {{ perm.notificationsGranted ? 'OK' : 'NO' }}
+                      </span>
+                      @if (!perm.notificationsGranted) {
+                        <button
+                          type="button"
+                          (click)="requestReminderPermissions()"
+                          class="rounded-sm border border-error/50 px-2 py-0.5 font-bold text-error uppercase"
+                        >
+                          {{ i18n.t('stats.permFix') }}
+                        </button>
+                      }
+                    </div>
+                    <div class="flex items-center justify-between gap-2 font-mono text-[10px]">
+                      <span [class]="perm.exactAlarmGranted ? 'text-tertiary' : 'text-secondary'">
+                        ● {{ i18n.t('stats.permExactAlarm') }}: {{ perm.exactAlarmGranted ? 'OK' : 'NO' }}
+                      </span>
+                      @if (!perm.exactAlarmGranted) {
+                        <button
+                          type="button"
+                          (click)="openExactAlarmSettings()"
+                          class="rounded-sm border border-secondary/50 px-2 py-0.5 font-bold text-secondary uppercase"
+                        >
+                          {{ i18n.t('stats.permFix') }}
+                        </button>
+                      }
+                    </div>
+                    <div class="flex items-center justify-between gap-2 font-mono text-[10px]">
+                      <span [class]="perm.fullScreenIntentGranted !== false ? 'text-tertiary' : 'text-secondary'">
+                        ● {{ i18n.t('stats.permFullScreen') }}: {{ perm.fullScreenIntentGranted !== false ? 'OK' : 'NO' }}
+                      </span>
+                      @if (perm.fullScreenIntentGranted === false) {
+                        <button
+                          type="button"
+                          (click)="openFullScreenSettings()"
+                          class="rounded-sm border border-secondary/50 px-2 py-0.5 font-bold text-secondary uppercase"
+                        >
+                          {{ i18n.t('stats.permFix') }}
+                        </button>
+                      }
+                    </div>
+                  </div>
+                }
               </div>
 
-              <button
-                type="button"
-                (click)="saveReminders()"
-                class="spring-interact min-h-12 w-full rounded-sm bg-tertiary px-4 font-label text-[12px] font-bold tracking-wider text-on-tertiary uppercase"
-              >
-                {{ i18n.t('stats.saveReminders') }}
-              </button>
+              <div class="flex gap-2">
+                <button
+                  type="button"
+                  (click)="sendTestReminder()"
+                  class="spring-interact min-h-12 rounded-sm border border-primary/50 bg-primary-container/40 px-3 font-mono text-[11px] font-bold text-primary uppercase"
+                >
+                  {{ i18n.t('stats.remindersTestBtn') }}
+                </button>
+                <button
+                  type="button"
+                  (click)="saveReminders()"
+                  class="spring-interact min-h-12 flex-1 rounded-sm bg-tertiary px-4 font-label text-[12px] font-bold tracking-wider text-on-tertiary uppercase"
+                >
+                  {{ i18n.t('stats.saveReminders') }}
+                </button>
+              </div>
             </div>
           }
         </article>
@@ -991,6 +1058,7 @@ export class StatsComponent implements OnInit {
   protected readonly historyService = inject(HistoryService);
   protected readonly userPreferences = inject(UserPreferencesService);
   protected readonly reminderService = inject(ReminderService);
+  private readonly timerService = inject(TimerService);
   protected readonly aiCoach = inject(AiCoachService);
   protected readonly i18n = inject(I18nService);
   private readonly router = inject(Router);
@@ -1013,6 +1081,23 @@ export class StatsComponent implements OnInit {
   protected readonly reminderDraft = signal<ReminderPreferences>(
     this.userPreferences.reminderPreferences()
   );
+  protected readonly permissionStatus = signal<NativePermissionStatus | null>(null);
+  protected readonly nextReminderPreview = computed<string>(() => {
+    const items = this.reminderService.computeUpcomingReminders();
+    if (items.length === 0) {
+      return this.i18n.t('stats.remindersNoneScheduled');
+    }
+    const next = [...items].sort((a, b) => a.triggerAtMs - b.triggerAtMs)[0];
+    const d = new Date(next.triggerAtMs);
+    const locale = this.i18n.lang() === 'en' ? 'en-US' : 'it-IT';
+    return d.toLocaleString(locale, {
+      weekday: 'short',
+      day: 'numeric',
+      month: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  });
   protected readonly selectedGymDayPref = computed<GymDayPreference | undefined>(() =>
     this.coachDraft().days.find((d) => d.weekday === this.selectedWeekday())
   );
@@ -1152,8 +1237,44 @@ export class StatsComponent implements OnInit {
     const nextOpen = !this.showRemindersPanel();
     if (nextOpen) {
       this.reminderDraft.set(this.userPreferences.reminderPreferences());
+      void this.refreshPermissionStatus();
     }
     this.showRemindersPanel.set(nextOpen);
+  }
+
+  protected async refreshPermissionStatus(): Promise<void> {
+    const status = await this.reminderService.getPermissionStatus();
+    if (status) {
+      this.permissionStatus.set(status);
+    }
+  }
+
+  protected async requestReminderPermissions(): Promise<void> {
+    await this.timerService.requestNativePermissionsOnStartup();
+    await this.refreshPermissionStatus();
+  }
+
+  protected async openExactAlarmSettings(): Promise<void> {
+    const status = await this.reminderService.openExactAlarmSettings();
+    if (status) {
+      this.permissionStatus.set(status);
+    }
+  }
+
+  protected async openFullScreenSettings(): Promise<void> {
+    const status = await this.reminderService.openFullScreenIntentSettings();
+    if (status) {
+      this.permissionStatus.set(status);
+    }
+  }
+
+  protected async sendTestReminder(): Promise<void> {
+    const ok = await this.reminderService.scheduleTestReminder(5);
+    this.importSuccessMessage.set(
+      ok
+        ? this.i18n.t('stats.remindersTestScheduled')
+        : this.i18n.t('stats.remindersNoneScheduled')
+    );
   }
 
   protected toggleReminderFlag(
@@ -1197,7 +1318,12 @@ export class StatsComponent implements OnInit {
   }
 
   protected async saveReminders(): Promise<void> {
-    await this.userPreferences.saveReminderPreferences(this.reminderDraft());
+    const draft = this.reminderDraft();
+    await this.userPreferences.saveReminderPreferences(draft);
+    if (draft.enabled) {
+      await this.timerService.requestNativePermissionsOnStartup();
+      await this.refreshPermissionStatus();
+    }
     await this.reminderService.syncNativeReminders();
     this.importSuccessMessage.set(this.i18n.t('stats.remindersSaved'));
   }

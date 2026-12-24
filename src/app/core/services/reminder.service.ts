@@ -4,8 +4,16 @@ import {
   HistoryService,
 } from '../../features/history/history.service';
 import { I18nService } from '../../features/shared/i18n.service';
-import { computeNextReminders, formatDayKey } from '../models';
-import { REST_TIMER_NATIVE_BRIDGE } from './timer.service';
+import {
+  computeNextReminders,
+  computeTrainingStreak,
+  formatDayKey,
+  ScheduledReminderItem,
+} from '../models';
+import {
+  NativePermissionStatus,
+  REST_TIMER_NATIVE_BRIDGE,
+} from './timer.service';
 import { UserPreferencesService } from './user-preferences.service';
 import { WorkoutService } from './workout.service';
 
@@ -18,6 +26,46 @@ export class ReminderService {
   private readonly historyService = inject(HistoryService);
   private readonly i18n = inject(I18nService);
   private readonly nativeBridge = inject(REST_TIMER_NATIVE_BRIDGE);
+
+  computeUpcomingReminders(now: Date = new Date()): ScheduledReminderItem[] {
+    const prefs = this.userPreferences.reminderPreferences();
+    if (!prefs.enabled) {
+      return [];
+    }
+
+    const sessions = this.historyService.sessions();
+    const todayKey = formatDayKey(now);
+    const trainedToday = sessions.some((s) => {
+      const completed = s.session.completed_at;
+      if (!completed) {
+        return false;
+      }
+      const d = new Date(completed);
+      return Number.isFinite(d.getTime()) && formatDayKey(d) === todayKey;
+    });
+
+    const lastCompleted = this.workoutService.lastCompletedSession();
+    const lastCompletedTs = lastCompleted?.completed_at
+      ? Date.parse(lastCompleted.completed_at)
+      : NaN;
+    const daysSinceLastSession = Number.isFinite(lastCompletedTs)
+      ? Math.max(0, Math.floor((now.getTime() - lastCompletedTs) / 86_400_000))
+      : null;
+
+    const currentStreakDays = this.computeConsecutiveSessionStreak(sessions, now);
+    const recId = this.workoutService.recommendedWorkoutId();
+    const nextWorkoutName =
+      this.workoutService.workouts().find((w) => w.id === recId)?.name ?? null;
+
+    return computeNextReminders(prefs, {
+      trainedToday,
+      currentStreakDays,
+      daysSinceLastSession,
+      nextWorkoutName,
+      lang: this.i18n.lang(),
+      now,
+    });
+  }
 
   async syncNativeReminders(now: Date = new Date()): Promise<void> {
     if (!this.nativeBridge.isNative()) {
@@ -40,47 +88,97 @@ export class ReminderService {
       return;
     }
 
-    const sessions = this.historyService.sessions();
-    const todayKey = formatDayKey(now);
-    const trainedToday = sessions.some((s) => {
-      const completed = s.session.completed_at;
-      if (!completed) {
-        return false;
-      }
-      const d = new Date(completed);
-      return Number.isFinite(d.getTime()) && formatDayKey(d) === todayKey;
-    });
-
-    const lastCompleted = this.workoutService.lastCompletedSession();
-    const lastCompletedTs = lastCompleted?.completed_at
-      ? Date.parse(lastCompleted.completed_at)
-      : NaN;
-    const daysSinceLastSession = Number.isFinite(lastCompletedTs)
-      ? Math.max(0, Math.floor((now.getTime() - lastCompletedTs) / 86_400_000))
-      : null;
-
-    const currentStreakDays = this.computeConsecutiveDayStreak(sessions, now);
+    const reminders = this.computeUpcomingReminders(now);
     const recId = this.workoutService.recommendedWorkoutId();
     const nextWorkoutName =
-      this.workoutService.workouts().find((w) => w.id === recId)?.name ?? null;
+      this.workoutService.workouts().find((w) => w.id === recId)?.name ?? '';
 
-    const reminders = computeNextReminders(prefs, {
-      trainedToday,
-      currentStreakDays,
-      daysSinceLastSession,
-      nextWorkoutName,
+    const config = {
+      enabled: prefs.enabled,
+      workoutReminderEnabled: prefs.workoutReminderEnabled,
+      workoutReminderHour: prefs.workoutReminderHour,
+      workoutReminderMinute: prefs.workoutReminderMinute,
+      trainingWeekdays: prefs.trainingWeekdays,
+      streakReminderEnabled: prefs.streakReminderEnabled,
+      streakReminderHour: prefs.streakReminderHour,
+      missedWorkoutReminderEnabled: prefs.missedWorkoutReminderEnabled,
+      missedWorkoutHour: prefs.missedWorkoutHour,
       lang: this.i18n.lang(),
-      now,
-    });
+      nextWorkoutName,
+    };
 
     try {
-      await this.nativeBridge.plugin.scheduleReminders({ reminders });
+      await this.nativeBridge.plugin.scheduleReminders({ reminders, config });
     } catch {
       // Ignore native scheduling errors
     }
   }
 
-  private computeConsecutiveDayStreak(
+  async scheduleTestReminder(delaySeconds = 5): Promise<boolean> {
+    if (
+      !this.nativeBridge.isNative() ||
+      typeof this.nativeBridge.plugin.scheduleTestReminder !== 'function'
+    ) {
+      return false;
+    }
+    const isEn = this.i18n.lang() === 'en';
+    try {
+      await this.nativeBridge.plugin.scheduleTestReminder({
+        title: isEn ? 'FitTracker · Test notification' : 'FitTracker · Test notifica',
+        body: isEn
+          ? 'Awesome! Background reminders are working on your device.'
+          : 'Perfetto! Le notifiche in background funzionano sul tuo dispositivo.',
+        delaySeconds,
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async getPermissionStatus(): Promise<NativePermissionStatus | null> {
+    if (
+      !this.nativeBridge.isNative() ||
+      typeof this.nativeBridge.plugin.getPermissionStatus !== 'function'
+    ) {
+      return null;
+    }
+    try {
+      return await this.nativeBridge.plugin.getPermissionStatus();
+    } catch {
+      return null;
+    }
+  }
+
+  async openExactAlarmSettings(): Promise<NativePermissionStatus | null> {
+    if (
+      !this.nativeBridge.isNative() ||
+      typeof this.nativeBridge.plugin.openExactAlarmSettings !== 'function'
+    ) {
+      return null;
+    }
+    try {
+      return await this.nativeBridge.plugin.openExactAlarmSettings();
+    } catch {
+      return null;
+    }
+  }
+
+  async openFullScreenIntentSettings(): Promise<NativePermissionStatus | null> {
+    if (
+      !this.nativeBridge.isNative() ||
+      typeof this.nativeBridge.plugin.openFullScreenIntentSettings !== 'function'
+    ) {
+      return null;
+    }
+    try {
+      return await this.nativeBridge.plugin.openFullScreenIntentSettings();
+    } catch {
+      return null;
+    }
+  }
+
+  private computeConsecutiveSessionStreak(
     sessions: readonly CompletedSessionDetail[],
     now: Date
   ): number {
@@ -95,17 +193,6 @@ export class ReminderService {
         trainedDays.add(formatDayKey(d));
       }
     }
-
-    let streak = 0;
-    const startOffset = trainedDays.has(formatDayKey(now)) ? 0 : 1;
-    for (let i = startOffset; i < 365; i += 1) {
-      const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
-      if (trainedDays.has(formatDayKey(d))) {
-        streak += 1;
-      } else {
-        break;
-      }
-    }
-    return streak;
+    return computeTrainingStreak(trainedDays, now);
   }
 }

@@ -268,6 +268,39 @@ const TRANSLATIONS = {
     'import.variantsLabel': 'Varianti',
     'import.addVariant': '+ Variante',
     'import.variantPlaceholder': 'Es. Alzate laterali manubri',
+    'import.variantsDetected': 'varianti rilevate',
+    'import.swapPrimary': 'Usa come esercizio principale',
+
+    // Variant Migration (#16)
+    'migration.badge': 'OTTIMIZZAZIONE SCHEDA',
+    'migration.title': 'Converti varianti esistenti',
+    'migration.desc': 'Lo storico e i pesi già registrati restano collegati all’esercizio Principale (puoi scambiarlo con ⇄ se l’ultima volta hai usato un’altra variante).',
+    'migration.bannerTitle': 'Varianti rilevate nella tua scheda',
+    'migration.bannerDesc': 'Trovati esercizi con varianti unite da "/" o altri divisori. Convertili in varianti separate con selettore senza perdere storico e pesi.',
+    'migration.reviewBtn': 'Rivedi e Converti',
+    'migration.laterBtn': 'Più tardi',
+    'migration.originalLabel': 'Attuale',
+    'migration.primaryLabel': 'Principale (mantiene storico)',
+    'migration.confirmBtn': 'Converti',
+    'migration.doneToast': 'Varianti convertite senza perdere storico!',
+    'migration.inlineChip': 'Varianti nel nome rilevate',
+    'migration.splitNowBtn': 'Separa ora',
+
+    // Set Restoration (#17)
+    'workout.warmupTag': 'RISC',
+    'workout.addWarmup': '+ Risc.',
+    'workout.resetPlanSetsPrefix': 'Usa',
+    'workout.resetPlanSetsSuffix': 'serie scheda',
+
+    // Reminder Diagnostics (#9)
+    'stats.remindersTestBtn': 'Notifica di prova (5s)',
+    'stats.remindersTestScheduled': 'Notifica programmata tra 5 secondi: blocca pure lo schermo per provarla!',
+    'stats.remindersNextPreview': 'Prossimo promemoria',
+    'stats.remindersNoneScheduled': 'Nessun promemoria imminente',
+    'stats.permNotifications': 'Notifiche',
+    'stats.permExactAlarm': 'Sveglie esatte',
+    'stats.permFullScreen': 'Schermo intero',
+    'stats.permFix': 'Attiva',
 
     // First-Run Onboarding Wizard
     'onboarding.badge': 'INIZIALIZZAZIONE HUD',
@@ -568,6 +601,39 @@ const TRANSLATIONS = {
     'import.variantsLabel': 'Variants',
     'import.addVariant': '+ Variant',
     'import.variantPlaceholder': 'e.g. Dumbbell lateral raise',
+    'import.variantsDetected': 'variants detected',
+    'import.swapPrimary': 'Promote to primary exercise',
+
+    // Variant Migration (#16)
+    'migration.badge': 'PLAN OPTIMIZATION',
+    'migration.title': 'Convert existing variants',
+    'migration.desc': 'Existing logs and weights stay attached to the Primary exercise (tap ⇄ to promote another variant as primary).',
+    'migration.bannerTitle': 'Variants detected in your plan',
+    'migration.bannerDesc': 'Found exercises with alternatives joined by "/" or other delimiters. Convert them into separate selectable variants without losing history.',
+    'migration.reviewBtn': 'Review & Convert',
+    'migration.laterBtn': 'Later',
+    'migration.originalLabel': 'Current',
+    'migration.primaryLabel': 'Primary (keeps history)',
+    'migration.confirmBtn': 'Convert',
+    'migration.doneToast': 'Variants converted while preserving history!',
+    'migration.inlineChip': 'Inline variants detected',
+    'migration.splitNowBtn': 'Split now',
+
+    // Set Restoration (#17)
+    'workout.warmupTag': 'WARM',
+    'workout.addWarmup': '+ Warm-up',
+    'workout.resetPlanSetsPrefix': 'Use',
+    'workout.resetPlanSetsSuffix': 'plan sets',
+
+    // Reminder Diagnostics (#9)
+    'stats.remindersTestBtn': 'Send test notification (5s)',
+    'stats.remindersTestScheduled': 'Test notification scheduled in 5 seconds: lock your screen to verify!',
+    'stats.remindersNextPreview': 'Next reminder',
+    'stats.remindersNoneScheduled': 'No upcoming reminders',
+    'stats.permNotifications': 'Notifications',
+    'stats.permExactAlarm': 'Exact alarms',
+    'stats.permFullScreen': 'Full-screen alarm',
+    'stats.permFix': 'Enable',
 
     // First-Run Onboarding Wizard
     'onboarding.badge': 'HUD INITIALIZATION',

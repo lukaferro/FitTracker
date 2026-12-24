@@ -497,6 +497,95 @@ export class WorkoutService {
     }
   }
 
+  /**
+   * Migrates legacy exercises in-place (preserving UUIDs so all existing set_logs
+   * and historical weights remain intact on the primary exercise) (Issue #16).
+   */
+  async migrateExerciseVariants(
+    items: ReadonlyArray<{
+      exerciseId: string;
+      primaryName: string;
+      variants: string[];
+    }>
+  ): Promise<number> {
+    if (items.length === 0) {
+      return 0;
+    }
+
+    const normalized = items
+      .map((item) => {
+        const cleanPrimary = item.primaryName.trim().replace(/\s+/g, ' ');
+        const cleanVariants = getExerciseVariants(cleanPrimary, item.variants);
+        return {
+          exerciseId: item.exerciseId,
+          primaryName: cleanPrimary,
+          variants: cleanVariants,
+        };
+      })
+      .filter((item) => item.primaryName.length > 0 && item.variants.length > 0);
+
+    if (normalized.length === 0) {
+      return 0;
+    }
+
+    const byId = new Map(normalized.map((item) => [item.exerciseId, item]));
+    const applyUpdate = (list: WorkoutWithExercises[]): WorkoutWithExercises[] =>
+      list.map((w) => ({
+        ...w,
+        exercises: w.exercises.map((ex) => {
+          const patch = byId.get(ex.id);
+          if (!patch) {
+            return ex;
+          }
+          return {
+            ...ex,
+            name: patch.primaryName,
+            variants: getExerciseVariants(patch.primaryName, [
+              ...(ex.variants ?? []),
+              ...patch.variants,
+            ]),
+          };
+        }),
+      }));
+
+    this.workouts.update(applyUpdate);
+    this.archivedWorkouts.update(applyUpdate);
+    this.writeWorkoutsCache(this.workouts(), this.archivedWorkouts());
+
+    for (const item of normalized) {
+      this.saveExerciseVariantsCache(item.exerciseId, item.variants);
+    }
+
+    if (!this.isOnline()) {
+      return normalized.length;
+    }
+
+    let updatedCount = 0;
+    for (const item of normalized) {
+      try {
+        let { error } = await this.supabase
+          .from('exercises')
+          .update({ name: item.primaryName, variants: item.variants })
+          .eq('id', item.exerciseId);
+
+        if (error && isMissingColumnError(error, ['variants'])) {
+          ({ error } = await this.supabase
+            .from('exercises')
+            .update({ name: item.primaryName })
+            .eq('id', item.exerciseId));
+        }
+
+        if (!error) {
+          updatedCount += 1;
+        }
+      } catch {
+        // Keep local cache update even if a single remote update fails
+      }
+    }
+
+    return updatedCount;
+  }
+
   async fetchSessionExerciseLogs(sessionId: string): Promise<SessionExerciseLog[]> {
     const localMap = new Map<string, SessionExerciseLog>();
     const allCached = this.readSessionExerciseLogsCache();

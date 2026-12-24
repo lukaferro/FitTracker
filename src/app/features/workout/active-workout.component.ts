@@ -11,6 +11,7 @@ import {
 import { ActivatedRoute, Router } from '@angular/router';
 import {
   ActiveSetRow,
+  buildRestoredSetRows,
   buildVariantKey,
   computeNextSetSuggestion,
   Exercise,
@@ -19,6 +20,7 @@ import {
   normalizeVariantName,
   SessionExerciseLog,
   SetLog,
+  SetRestorationMeta,
   SPLIT_META,
   WorkoutSession,
   WorkoutWithExercises,
@@ -34,6 +36,7 @@ import { computeSessionXp } from '../shared/rpg-stats.util';
 import {
   AdHocVariantEvent,
   ExerciseCardComponent,
+  LegacyVariantMigrationEvent,
   SetFieldChangeEvent,
 } from './exercise-card.component';
 import { RestTimerBarComponent } from './rest-timer-bar.component';
@@ -186,13 +189,17 @@ interface SessionPersonalRecord {
                   [canMoveUp]="idx > 0"
                   [canMoveDown]="!last"
                   [completionPulse]="completionPulseByExercise().get(ex.id) ?? 0"
+                  [restorationMeta]="restorationMetaByExercise().get(ex.id)"
                   (fieldChanged)="onSetFieldChanged(ex.id, $event)"
                   (setToggled)="onSetToggled(ex, $event)"
                   (warmupToggled)="onWarmupToggled(ex.id, $event)"
                   (setAdded)="onAddSet(ex.id)"
+                  (addWarmupSet)="onAddWarmupSet(ex.id)"
+                  (resetToPlanSets)="onResetToPlanSets(ex)"
                   (lastSetRemoved)="onRemoveLastSet(ex.id)"
                   (variantSelected)="onVariantSelected(ex, $event)"
                   (adHocVariantAdded)="onAdHocVariantAdded(ex, $event)"
+                  (legacyVariantsMigrated)="onLegacyVariantsMigrated($event)"
                   (sessionNoteChanged)="onExerciseNoteChanged(ex.id, $event)"
                   (moveUp)="moveExercise(ex.id, -1)"
                   (moveDown)="moveExercise(ex.id, 1)"
@@ -481,6 +488,9 @@ export class ActiveWorkoutComponent implements OnInit {
   protected readonly historyByExercise = signal<
     Map<string, ExerciseHistorySummary>
   >(new Map());
+  protected readonly restorationMetaByExercise = signal<
+    Map<string, SetRestorationMeta>
+  >(new Map());
 
   protected readonly orderedExercises = computed<Exercise[]>(() => {
     const w = this.workout();
@@ -710,37 +720,187 @@ export class ActiveWorkoutComponent implements OnInit {
     });
 
     const historySummary = this.getActiveHistoryForExercise(exercise);
-    const prevSets = historySummary?.lastSets ?? [];
+    const existingRows = this.setsByExercise().get(exercise.id) ?? [];
+    const hasCompleted = existingRows.some((r) => r.completed);
 
+    if (!hasCompleted) {
+      const { rows, meta } = buildRestoredSetRows({
+        exercise,
+        existingLogs: [],
+        history: historySummary,
+        variantName: normalized,
+      });
+      this.setsByExercise.update((map) => {
+        const next = new Map(map);
+        next.set(exercise.id, rows);
+        return next;
+      });
+      this.restorationMetaByExercise.update((map) => {
+        const next = new Map(map);
+        next.set(exercise.id, meta);
+        return next;
+      });
+    } else {
+      const prevSets = [...(historySummary?.lastSets ?? [])].sort(
+        (a, b) => a.set_number - b.set_number
+      );
+      const prevWorking = prevSets.filter((s) => !s.is_warmup);
+      const fallbackPrev = prevWorking[prevWorking.length - 1] ?? null;
+      this.setsByExercise.update((map) => {
+        const next = new Map(map);
+        const rows = next.get(exercise.id) ?? [];
+        next.set(
+          exercise.id,
+          rows.map((row, idx) => {
+            if (row.completed) {
+              return row;
+            }
+            const prev = idx < prevSets.length ? prevSets[idx] : fallbackPrev;
+            return {
+              ...row,
+              variantName: normalized,
+              isWarmup: idx < prevSets.length ? Boolean(prev?.is_warmup) : false,
+              weightKg: prev?.weight_kg ?? null,
+              reps: prev?.reps ?? null,
+              previousWeightKg: prev?.weight_kg ?? null,
+              previousReps: prev?.reps ?? null,
+              suggestion: null,
+              manuallyEdited: false,
+            };
+          })
+        );
+        return next;
+      });
+    }
+
+    this.persistSessionExerciseLog(exercise.id);
+  }
+
+  protected async onLegacyVariantsMigrated(
+    event: LegacyVariantMigrationEvent
+  ): Promise<void> {
+    await this.workoutService.migrateExerciseVariants([event]);
+    this.workout.update((w) => {
+      if (!w) {
+        return w;
+      }
+      return {
+        ...w,
+        exercises: w.exercises.map((ex) =>
+          ex.id === event.exerciseId
+            ? {
+                ...ex,
+                name: event.primaryName,
+                variants: getExerciseVariants(event.primaryName, [
+                  ...(ex.variants ?? []),
+                  ...event.variants,
+                ]),
+              }
+            : ex
+        ),
+      };
+    });
+  }
+
+  protected onResetToPlanSets(exercise: Exercise): void {
+    const targetWorking = Math.max(1, exercise.target_sets || 1);
     this.setsByExercise.update((map) => {
       const next = new Map(map);
-      const rows = next.get(exercise.id) ?? [];
-      next.set(
-        exercise.id,
-        rows.map((row) => {
-          if (row.completed) {
-            return row;
-          }
-          const prev =
-            prevSets.find((p) => p.set_number === row.setNumber) ??
-            prevSets[prevSets.length - 1] ??
-            null;
-          return {
-            ...row,
-            variantName: normalized,
-            weightKg: prev?.weight_kg ?? null,
-            reps: prev?.reps ?? null,
-            previousWeightKg: prev?.weight_kg ?? null,
-            previousReps: prev?.reps ?? null,
-            suggestion: null,
-            manuallyEdited: false,
-          };
-        })
+      const current = next.get(exercise.id) ?? [];
+      const warmups = current.filter((r) => r.isWarmup);
+      const working = current.filter((r) => !r.isWarmup);
+      let nextWorking = working;
+
+      if (working.length > targetWorking) {
+        nextWorking = working.filter(
+          (r, idx) => r.completed || idx < targetWorking
+        );
+      } else if (working.length < targetWorking) {
+        const last = working[working.length - 1];
+        const extras: ActiveSetRow[] = [];
+        for (let i = working.length; i < targetWorking; i += 1) {
+          extras.push({
+            localId: `${exercise.id}_plan_${i + 1}_${Date.now()}`,
+            logId: null,
+            setNumber: warmups.length + i + 1,
+            weightKg: last?.weightKg ?? last?.previousWeightKg ?? null,
+            reps: last?.reps ?? last?.previousReps ?? null,
+            rpe: null,
+            isWarmup: false,
+            completed: false,
+            syncStatus: 'idle',
+            previousWeightKg: last?.previousWeightKg ?? null,
+            previousReps: last?.previousReps ?? null,
+            variantName:
+              this.selectedVariantByExercise().get(exercise.id) ?? null,
+          });
+        }
+        nextWorking = [...working, ...extras];
+      }
+
+      const combined = [...warmups, ...nextWorking].map((r, idx) =>
+        r.completed ? r : { ...r, setNumber: idx + 1 }
       );
+      next.set(exercise.id, combined);
       return next;
     });
 
-    this.persistSessionExerciseLog(exercise.id);
+    this.restorationMetaByExercise.update((map) => {
+      const next = new Map(map);
+      const prevMeta = next.get(exercise.id);
+      if (prevMeta) {
+        next.set(exercise.id, {
+          ...prevMeta,
+          restoredWorkingCount: targetWorking,
+          differsFromPlan: false,
+        });
+      }
+      return next;
+    });
+  }
+
+  protected onAddWarmupSet(exerciseId: string): void {
+    this.setsByExercise.update((map) => {
+      const next = new Map(map);
+      const current = next.get(exerciseId) ?? [];
+      const anyCompleted = current.some((r) => r.completed);
+      const firstWorking = current.find((r) => !r.isWarmup);
+      const warmupRow: ActiveSetRow = {
+        localId: `${exerciseId}_w_${Date.now()}`,
+        logId: null,
+        setNumber: 1,
+        weightKg: firstWorking?.weightKg
+          ? Math.round(firstWorking.weightKg * 0.5 * 2) / 2
+          : null,
+        reps: 10,
+        rpe: null,
+        isWarmup: true,
+        completed: false,
+        syncStatus: 'idle',
+        previousWeightKg: null,
+        previousReps: null,
+        variantName: this.selectedVariantByExercise().get(exerciseId) ?? null,
+      };
+
+      if (!anyCompleted) {
+        const lastWarmupIdx = current.reduce(
+          (idx, r, i) => (r.isWarmup ? i : idx),
+          -1
+        );
+        const inserted = [
+          ...current.slice(0, lastWarmupIdx + 1),
+          warmupRow,
+          ...current.slice(lastWarmupIdx + 1),
+        ].map((r, i) => ({ ...r, setNumber: i + 1 }));
+        next.set(exerciseId, inserted);
+      } else {
+        next.set(exerciseId, [
+          ...current,
+          { ...warmupRow, setNumber: current.length + 1 },
+        ]);
+      }
+      return next;
+    });
   }
 
   protected onAdHocVariantAdded(
@@ -999,11 +1159,19 @@ export class ActiveWorkoutComponent implements OnInit {
     }
 
     if (!target.isWarmup && exercise.rest_seconds > 0) {
+      const completedWorking = (
+        this.setsByExercise().get(exercise.id) ?? []
+      ).filter((r) => r.completed && !r.isWarmup).length;
+      const setInfo =
+        this.i18n.lang() === 'en'
+          ? `Set ${completedWorking} of ${exercise.target_sets}`
+          : `Serie ${completedWorking} di ${exercise.target_sets}`;
       this.timerService.start(
         exercise.rest_seconds,
         activeVariant ?? exercise.name,
         this.workout()?.id ?? '',
-        exercise.id
+        exercise.id,
+        setInfo
       );
     }
 
@@ -1201,6 +1369,7 @@ export class ActiveWorkoutComponent implements OnInit {
       this.adHocVariantsByExercise.set(adHocMap);
 
       const initialSets = new Map<string, ActiveSetRow[]>();
+      const initialMeta = new Map<string, SetRestorationMeta>();
       for (const ex of loadedWorkout.exercises) {
         const exLogs = existingLogs
           .filter((l) => l.exercise_id === ex.id)
@@ -1209,13 +1378,19 @@ export class ActiveWorkoutComponent implements OnInit {
         const exHistory =
           historyMap.get(buildVariantKey(ex.id, activeVariant)) ??
           (activeVariant ? undefined : historyMap.get(ex.id));
-        initialSets.set(
-          ex.id,
-          this.buildSetRows(ex, exLogs, exHistory, activeVariant)
-        );
+        const restored = buildRestoredSetRows({
+          exercise: ex,
+          existingLogs: exLogs,
+          history: exHistory,
+          variantName: activeVariant,
+          isPendingSync: (id) => this.workoutService.isSetPendingSync(id),
+        });
+        initialSets.set(ex.id, restored.rows);
+        initialMeta.set(ex.id, restored.meta);
       }
 
       this.setsByExercise.set(initialSets);
+      this.restorationMetaByExercise.set(initialMeta);
     } catch (err) {
       const message =
         err instanceof Error
@@ -1225,49 +1400,6 @@ export class ActiveWorkoutComponent implements OnInit {
     } finally {
       this.isLoading.set(false);
     }
-  }
-
-  private buildSetRows(
-    exercise: Exercise,
-    existingLogs: SetLog[],
-    history?: ExerciseHistorySummary,
-    variantName?: string | null
-  ): ActiveSetRow[] {
-    const prevSets = history?.lastSets ?? [];
-    const totalRows = Math.max(exercise.target_sets, existingLogs.length);
-    const rows: ActiveSetRow[] = [];
-
-    for (let idx = 0; idx < totalRows; idx += 1) {
-      const setNum = idx + 1;
-      const existing = existingLogs.find((l) => l.set_number === setNum);
-      const prev =
-        prevSets.find((p) => p.set_number === setNum) ??
-        prevSets[prevSets.length - 1] ??
-        null;
-
-      rows.push({
-        localId: `${exercise.id}_${setNum}`,
-        logId: existing?.id ?? null,
-        setNumber: setNum,
-        weightKg: existing?.weight_kg ?? prev?.weight_kg ?? null,
-        reps: existing?.reps ?? prev?.reps ?? null,
-        rpe: existing?.rpe ?? null,
-        isWarmup: existing?.is_warmup ?? false,
-        completed: Boolean(existing),
-        syncStatus: existing
-          ? this.workoutService.isSetPendingSync(existing.id)
-            ? 'pending'
-            : 'synced'
-          : 'idle',
-        previousWeightKg: prev?.weight_kg ?? null,
-        previousReps: prev?.reps ?? null,
-        variantName: existing?.variant_name ?? variantName ?? null,
-        suggestion: null,
-        manuallyEdited: false,
-      });
-    }
-
-    return rows;
   }
 
   private registerExerciseExecution(exerciseId: string): number {

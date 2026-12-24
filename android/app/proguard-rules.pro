@@ -20,6 +20,12 @@
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
 
+# Avoid obfuscating app classes into single-letter names (a.a.b) which
+# triggers false-positive heuristic warnings in Google Play Protect when
+# combined with REQUEST_INSTALL_PACKAGES.
+-dontobfuscate
+-keepattributes SourceFile,LineNumberTable
+
 # Keep Capacitor plugins and @PluginMethod methods from R8 stripping
 -keep @com.getcapacitor.annotation.CapacitorPlugin class * { *; }
 -keepclassmembers class * {
@@ -31,6 +37,4 @@
 -keepclassmembers class * {
     @com.getcapacitor.annotation.ActivityCallback <methods>;
 }
--keep class com.lucaferro.fittracker.AppUpdaterPlugin { *; }
--keep class com.lucaferro.fittracker.RestTimerNativePlugin { *; }
--keep class com.lucaferro.fittracker.RestTimerActionReceiver { *; }
+-keep class com.lucaferro.fittracker.** { *; }

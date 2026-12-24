@@ -399,9 +399,16 @@ interface SelectableWorkoutDraft extends ImportedWorkoutDraft {
           <!-- Parsed / Editable Exercises for Active Draft -->
           <div class="mt-5">
             <div class="mb-2 flex items-center justify-between">
-              <span class="font-mono text-[11px] font-semibold tracking-wider text-on-surface-variant uppercase">
-                {{ i18n.t('import.exercises') }} ({{ draft().exercises.length }})
-              </span>
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="font-mono text-[11px] font-semibold tracking-wider text-on-surface-variant uppercase">
+                  {{ i18n.t('import.exercises') }} ({{ draft().exercises.length }})
+                </span>
+                @if (recognizedVariantsCount() > 0) {
+                  <span class="rounded-sm border border-secondary/50 bg-secondary-container/40 px-2 py-0.5 font-mono text-[10px] font-bold text-secondary uppercase">
+                    {{ recognizedVariantsCount() }} {{ i18n.t('import.variantsDetected') }}
+                  </span>
+                }
+              </div>
               <button
                 type="button"
                 (click)="addExerciseRow()"
@@ -495,7 +502,15 @@ interface SelectableWorkoutDraft extends ImportedWorkoutDraft {
                       <div class="flex flex-col gap-1.5">
                         @for (variant of ex.variants; track $index; let vIdx = $index) {
                           <div class="flex items-center gap-1.5">
-                            <span class="font-mono text-[10px] text-secondary">ALT</span>
+                            <button
+                              type="button"
+                              (click)="swapVariantWithPrimary(ex.localId, vIdx)"
+                              [title]="i18n.t('import.swapPrimary')"
+                              [attr.aria-label]="i18n.t('import.swapPrimary')"
+                              class="spring-interact flex min-h-9 min-w-9 shrink-0 items-center justify-center rounded-sm border border-tertiary/50 bg-tertiary-container/40 font-mono text-[13px] font-bold text-tertiary"
+                            >
+                              ⇄
+                            </button>
                             <input
                               type="text"
                               [value]="variant"
@@ -605,6 +620,13 @@ export class SmartImportModalComponent {
 
   protected readonly selectedCount = computed(
     () => this.drafts().filter((d) => d.selected).length
+  );
+
+  protected readonly recognizedVariantsCount = computed(() =>
+    this.draft().exercises.reduce(
+      (sum, ex) => sum + ex.variants.filter((v) => v.trim().length > 0).length,
+      0
+    )
   );
 
   constructor() {
@@ -879,6 +901,32 @@ export class SmartImportModalComponent {
           ? { ...ex, variants: ex.variants.filter((_, i) => i !== variantIndex) }
           : ex
       ),
+    }));
+  }
+
+  protected swapVariantWithPrimary(
+    localId: string,
+    variantIndex: number
+  ): void {
+    this.updateActiveDraft((d) => ({
+      ...d,
+      exercises: d.exercises.map((ex) => {
+        if (ex.localId !== localId) {
+          return ex;
+        }
+        const chosen = ex.variants[variantIndex]?.trim();
+        if (!chosen) {
+          return ex;
+        }
+        const nextVariants = ex.variants.map((v, i) =>
+          i === variantIndex ? ex.name : v
+        );
+        return {
+          ...ex,
+          name: chosen,
+          variants: nextVariants,
+        };
+      }),
     }));
   }
 

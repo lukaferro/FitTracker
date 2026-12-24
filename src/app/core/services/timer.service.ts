@@ -36,9 +36,17 @@ export interface RestTimerNativeState {
   remainingSeconds: number;
   totalSeconds: number;
   exerciseName: string;
+  setInfo?: string;
   workoutId: string;
   exerciseId?: string;
   completed?: boolean;
+}
+
+export interface NativePermissionStatus {
+  notificationsGranted: boolean;
+  exactAlarmGranted: boolean;
+  fullScreenIntentGranted?: boolean;
+  promotedNotificationsGranted?: boolean;
 }
 
 export interface RestTimerNativePlugin {
@@ -47,6 +55,7 @@ export interface RestTimerNativePlugin {
     exerciseName: string;
     workoutId: string;
     exerciseId?: string;
+    setInfo?: string;
     labels: RestTimerNativeLabels;
   }): Promise<RestTimerNativeState>;
   pause(): Promise<RestTimerNativeState>;
@@ -61,12 +70,18 @@ export interface RestTimerNativePlugin {
   clearPendingWorkoutId(): Promise<void>;
   scheduleReminders?(options: {
     reminders: ScheduledReminderItem[];
+    config?: Record<string, unknown>;
+  }): Promise<void>;
+  scheduleTestReminder?(options: {
+    title: string;
+    body: string;
+    delaySeconds?: number;
   }): Promise<void>;
   cancelReminders?(): Promise<void>;
-  requestPermissionsIfNeeded?(options?: { source?: string }): Promise<{
-    notificationsGranted: boolean;
-    exactAlarmGranted: boolean;
-  }>;
+  getPermissionStatus?(): Promise<NativePermissionStatus>;
+  openExactAlarmSettings?(): Promise<NativePermissionStatus>;
+  openFullScreenIntentSettings?(): Promise<NativePermissionStatus>;
+  requestPermissionsIfNeeded?(options?: { source?: string }): Promise<NativePermissionStatus>;
   addListener(
     eventName: 'restTimerStateChanged',
     listenerFunc: (state: RestTimerNativeState) => void
@@ -105,6 +120,7 @@ export class TimerService {
   private readonly nativeBridge = inject(REST_TIMER_NATIVE_BRIDGE);
 
   private intervalId: ReturnType<typeof setInterval> | null = null;
+  private finishedBannerTimeoutId: ReturnType<typeof setTimeout> | null = null;
   private endsAt = 0;
   private activeWorkoutId = '';
   private activeExerciseId = '';
@@ -114,14 +130,16 @@ export class TimerService {
   readonly totalSeconds = signal(0);
   readonly isRunning = signal(false);
   readonly isPaused = signal(false);
+  readonly justCompleted = signal(false);
   readonly exerciseName = signal('');
+  readonly setInfo = signal('');
   readonly pendingOpenWorkoutId = signal<string | null>(null);
   readonly pendingFocusExerciseId = signal<string | null>(null);
   readonly deferredOpenWorkoutId = signal<string | null>(null);
 
-  readonly isActive = computed(() => this.totalSeconds() > 0);
+  readonly isActive = computed(() => this.totalSeconds() > 0 || this.justCompleted());
   readonly isUrgent = computed(
-    () => this.remainingSeconds() > 0 && this.remainingSeconds() <= 5
+    () => this.remainingSeconds() > 0 && this.remainingSeconds() <= 10
   );
   readonly progressPercent = computed(() => {
     const total = this.totalSeconds();
@@ -161,6 +179,7 @@ export class TimerService {
 
     this.destroyRef.onDestroy(() => {
       this.clearTimerInterval();
+      this.clearFinishedBannerTimeout();
       if (visibilityHandler && typeof document !== 'undefined') {
         document.removeEventListener('visibilitychange', visibilityHandler);
       }
@@ -175,13 +194,17 @@ export class TimerService {
     seconds: number,
     exerciseName = '',
     workoutId = '',
-    exerciseId = ''
+    exerciseId = '',
+    setInfo = ''
   ): void {
     const clamped = Math.max(1, Math.min(600, Math.round(seconds)));
     this.clearTimerInterval();
+    this.clearFinishedBannerTimeout();
+    this.justCompleted.set(false);
     this.totalSeconds.set(clamped);
     this.remainingSeconds.set(clamped);
     this.exerciseName.set(exerciseName);
+    this.setInfo.set(setInfo);
     this.activeWorkoutId = workoutId;
     this.activeExerciseId = exerciseId;
     this.isPaused.set(false);
@@ -197,6 +220,7 @@ export class TimerService {
           exerciseName,
           workoutId,
           exerciseId,
+          setInfo,
           labels: this.buildNativeLabels(),
         })
         .then((state) => {
@@ -397,6 +421,8 @@ export class TimerService {
     this.activeWorkoutId = state.workoutId ?? '';
     this.activeExerciseId = state.exerciseId ?? '';
     this.exerciseName.set(state.exerciseName ?? '');
+    this.setInfo.set(state.setInfo ?? '');
+    this.justCompleted.set(false);
     this.totalSeconds.set(Math.max(1, state.totalSeconds));
 
     if (state.paused || !state.running) {
@@ -499,7 +525,7 @@ export class TimerService {
 
   private completeTimer(): void {
     this.triggerAlert();
-    this.resetState();
+    this.resetState(true);
     if (this.nativeBridge.isNative()) {
       void this.nativeBridge.plugin
         .cancel({ emitEvent: false })
@@ -507,16 +533,36 @@ export class TimerService {
     }
   }
 
-  private resetState(): void {
+  private resetState(showFinishedPulse = false): void {
     this.clearTimerInterval();
+    this.clearFinishedBannerTimeout();
     this.remainingSeconds.set(0);
     this.totalSeconds.set(0);
     this.isRunning.set(false);
     this.isPaused.set(false);
-    this.exerciseName.set('');
     this.activeWorkoutId = '';
     this.activeExerciseId = '';
     this.endsAt = 0;
+    if (showFinishedPulse) {
+      this.justCompleted.set(true);
+      this.finishedBannerTimeoutId = setTimeout(() => {
+        this.justCompleted.set(false);
+        this.exerciseName.set('');
+        this.setInfo.set('');
+        this.finishedBannerTimeoutId = null;
+      }, 2500);
+    } else {
+      this.justCompleted.set(false);
+      this.exerciseName.set('');
+      this.setInfo.set('');
+    }
+  }
+
+  private clearFinishedBannerTimeout(): void {
+    if (this.finishedBannerTimeoutId !== null) {
+      clearTimeout(this.finishedBannerTimeoutId);
+      this.finishedBannerTimeoutId = null;
+    }
   }
 
   private saveLastActiveExerciseFallback(
