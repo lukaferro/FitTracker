@@ -486,6 +486,9 @@ interface ChartNode {
                                   W:
                                 }
                                 {{ s.weight_kg }}×{{ s.reps }}
+                                @if (s.actual_rest_seconds && s.actual_rest_seconds > 0) {
+                                  <span class="ml-1 text-tertiary">· ⏱{{ formatRest(s.actual_rest_seconds) }}</span>
+                                }
                               </span>
                             }
                           </div>
@@ -687,5 +690,12 @@ export class HistoryComponent implements OnInit {
 
   protected formatNumber(value: number): string {
     return value.toLocaleString('en-US');
+  }
+
+  protected formatRest(seconds: number): string {
+    const clamped = Math.max(0, Math.round(seconds));
+    const mins = Math.floor(clamped / 60);
+    const rem = clamped % 60;
+    return `${String(mins).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
   }
 }

@@ -29,6 +29,9 @@ public class RestTimerActionReceiver extends BroadcastReceiver {
             case RestTimerController.ACTION_DISMISS_ALARM:
                 RestTimerController.dismissFinishedAlarm(context);
                 break;
+            case RestTimerController.ACTION_START_NEXT_SET:
+                RestTimerController.confirmStartNextSet(context);
+                break;
             case RestTimerController.ACTION_ALARM_FIRED:
                 RestTimerController.onAlarmFired(context);
                 break;

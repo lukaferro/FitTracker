@@ -690,20 +690,6 @@ import { computePlayerRpgProfile } from '../shared/rpg-stats.util';
                         </button>
                       }
                     </div>
-                    <div class="flex items-center justify-between gap-2 font-mono text-[10px]">
-                      <span [class]="perm.fullScreenIntentGranted !== false ? 'text-tertiary' : 'text-secondary'">
-                        ● {{ i18n.t('stats.permFullScreen') }}: {{ perm.fullScreenIntentGranted !== false ? 'OK' : 'NO' }}
-                      </span>
-                      @if (perm.fullScreenIntentGranted === false) {
-                        <button
-                          type="button"
-                          (click)="openFullScreenSettings()"
-                          class="rounded-sm border border-secondary/50 px-2 py-0.5 font-bold text-secondary uppercase"
-                        >
-                          {{ i18n.t('stats.permFix') }}
-                        </button>
-                      }
-                    </div>
                   </div>
                 }
               </div>
@@ -1256,13 +1242,6 @@ export class StatsComponent implements OnInit {
 
   protected async openExactAlarmSettings(): Promise<void> {
     const status = await this.reminderService.openExactAlarmSettings();
-    if (status) {
-      this.permissionStatus.set(status);
-    }
-  }
-
-  protected async openFullScreenSettings(): Promise<void> {
-    const status = await this.reminderService.openFullScreenIntentSettings();
     if (status) {
       this.permissionStatus.set(status);
     }

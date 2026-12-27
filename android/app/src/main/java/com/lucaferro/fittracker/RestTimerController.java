@@ -36,6 +36,7 @@ final class RestTimerController {
     static final String ACTION_ADD_15 = "com.lucaferro.fittracker.REST_TIMER_ADD_15";
     static final String ACTION_SKIP = "com.lucaferro.fittracker.REST_TIMER_SKIP";
     static final String ACTION_DISMISS_ALARM = "com.lucaferro.fittracker.REST_TIMER_DISMISS_ALARM";
+    static final String ACTION_START_NEXT_SET = "com.lucaferro.fittracker.REST_TIMER_START_NEXT_SET";
     static final String ACTION_ALARM_FIRED = "com.lucaferro.fittracker.REST_TIMER_ALARM_FIRED";
     static final String ACTION_OPEN_WORKOUT = "com.lucaferro.fittracker.REST_TIMER_OPEN_WORKOUT";
 
@@ -47,7 +48,8 @@ final class RestTimerController {
     private static final int REQ_ADD_15 = 2103;
     private static final int REQ_SKIP = 2104;
     private static final int REQ_ALARM = 2105;
-    private static final int REQ_OPEN_FLOATING = 2106;
+    private static final int REQ_OPEN_ONGOING = 2106;
+    private static final int REQ_ALARM_SHOW = 2109;
 
     private static final Handler progressHandler = new Handler(Looper.getMainLooper());
     private static Runnable progressRunnable;
@@ -107,6 +109,12 @@ final class RestTimerController {
         s.endsAt = endsAt;
         s.remainingSeconds = clamped;
         s.totalSeconds = clamped;
+        s.overtime = false;
+        s.completedAt = 0L;
+        s.capturedActualRestSeconds = 0;
+        s.capturedExtraRestSeconds = 0;
+        s.capturedTargetRestSeconds = 0;
+        s.capturedExerciseId = "";
         s.exerciseName = exerciseName != null ? exerciseName.trim() : "";
         s.setInfo = setInfo != null ? setInfo.trim() : "";
         s.workoutId = workoutId != null ? workoutId.trim() : "";
@@ -265,6 +273,40 @@ final class RestTimerController {
 
     static void dismissFinishedAlarm(Context context) {
         RestTimerAlarmService.stopAlarm(context);
+        RestTimerStore.State state = RestTimerStore.loadNormalizedState(context);
+        emitState(state, false);
+    }
+
+    static RestTimerStore.State confirmStartNextSet(Context context) {
+        RestTimerStore.State s = RestTimerStore.loadRawState(context);
+        long now = System.currentTimeMillis();
+        int target = Math.max(0, s.totalSeconds);
+        int extra = 0;
+        if (s.overtime && s.completedAt > 0L) {
+            extra = (int) Math.max(0L, (now - s.completedAt) / 1000L);
+        }
+        int actual = Math.max(0, target + extra);
+
+        s.capturedTargetRestSeconds = target;
+        s.capturedExtraRestSeconds = extra;
+        s.capturedActualRestSeconds = actual;
+        s.capturedExerciseId = s.exerciseId != null ? s.exerciseId : "";
+        s.active = false;
+        s.paused = false;
+        s.endsAt = 0L;
+        s.remainingSeconds = 0;
+        s.totalSeconds = 0;
+        s.overtime = false;
+        s.completedAt = 0L;
+        RestTimerStore.saveState(context, s);
+
+        stopProgressUpdates();
+        cancelEndAlarm(context);
+        cancelNotification(context, NOTIFICATION_ID_ONGOING);
+        RestTimerAlarmService.stopAlarm(context);
+
+        emitState(s, false);
+        return s;
     }
 
     /**
@@ -300,7 +342,14 @@ final class RestTimerController {
             return;
         }
 
-        RestTimerStore.clearTimerState(context);
+        s.overtime = true;
+        s.completedAt = s.endsAt > 0L ? s.endsAt : now;
+        s.active = false;
+        s.paused = false;
+        s.endsAt = 0L;
+        s.remainingSeconds = 0;
+        RestTimerStore.saveState(context, s);
+
         stopProgressUpdates();
         cancelNotification(context, NOTIFICATION_ID_ONGOING);
 
@@ -328,11 +377,9 @@ final class RestTimerController {
                 }
             }
             // Do NOT emit completed=true when backgrounded so WebView never plays a delayed beep on reopen (#1).
-            RestTimerStore.State cleared = RestTimerStore.loadNormalizedState(context);
-            emitState(cleared, false);
+            emitState(s, false);
         } else {
-            RestTimerStore.State cleared = RestTimerStore.loadNormalizedState(context);
-            emitState(cleared, true);
+            emitState(s, true);
         }
     }
 
@@ -379,6 +426,10 @@ final class RestTimerController {
         if (!canPostNotifications(context)) {
             return;
         }
+        if (!state.paused && state.endsAt <= System.currentTimeMillis()) {
+            onAlarmFired(context);
+            return;
+        }
         ensureChannels(context);
         NotificationManager nm = context.getSystemService(NotificationManager.class);
         if (nm == null) {
@@ -414,7 +465,7 @@ final class RestTimerController {
             .setOnlyAlertOnce(true)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setCategory(Notification.CATEGORY_PROGRESS)
-            .setContentIntent(buildFloatingTimerPendingIntent(context));
+            .setContentIntent(buildOpenWorkoutPendingIntent(context, state));
 
         if (!state.paused) {
             builder
@@ -506,14 +557,12 @@ final class RestTimerController {
         }
 
         PendingIntent pi = buildAlarmPendingIntent(context);
-        boolean canExact =
-            Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarmManager.canScheduleExactAlarms();
+        PendingIntent showPi = buildAlarmShowPendingIntent(context);
         try {
-            if (canExact) {
-                alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, endsAtMs, pi);
-            } else {
-                alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, endsAtMs, pi);
-            }
+            alarmManager.setAlarmClock(
+                new AlarmManager.AlarmClockInfo(endsAtMs, showPi),
+                pi
+            );
         } catch (SecurityException secEx) {
             alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, endsAtMs, pi);
         }
@@ -571,8 +620,36 @@ final class RestTimerController {
         );
     }
 
-    private static PendingIntent buildFloatingTimerPendingIntent(Context context) {
-        Intent intent = new Intent(context, RestTimerFloatingActivity.class);
+    private static PendingIntent buildOpenWorkoutPendingIntent(
+        Context context,
+        RestTimerStore.State state
+    ) {
+        Intent intent = new Intent(context, MainActivity.class);
+        intent.setAction(ACTION_OPEN_WORKOUT);
+        intent.addFlags(
+            Intent.FLAG_ACTIVITY_NEW_TASK
+                | Intent.FLAG_ACTIVITY_SINGLE_TOP
+                | Intent.FLAG_ACTIVITY_CLEAR_TOP
+        );
+        if (state != null) {
+            if (state.workoutId != null && !state.workoutId.trim().isEmpty()) {
+                intent.putExtra(EXTRA_WORKOUT_ID, state.workoutId.trim());
+            }
+            if (state.exerciseId != null && !state.exerciseId.trim().isEmpty()) {
+                intent.putExtra(EXTRA_EXERCISE_ID, state.exerciseId.trim());
+            }
+        }
+        return PendingIntent.getActivity(
+            context,
+            REQ_OPEN_ONGOING,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+        );
+    }
+
+    private static PendingIntent buildAlarmShowPendingIntent(Context context) {
+        Intent intent = new Intent(context, MainActivity.class);
+        intent.setAction(ACTION_OPEN_WORKOUT);
         intent.addFlags(
             Intent.FLAG_ACTIVITY_NEW_TASK
                 | Intent.FLAG_ACTIVITY_SINGLE_TOP
@@ -580,7 +657,7 @@ final class RestTimerController {
         );
         return PendingIntent.getActivity(
             context,
-            REQ_OPEN_FLOATING,
+            REQ_ALARM_SHOW,
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
         );

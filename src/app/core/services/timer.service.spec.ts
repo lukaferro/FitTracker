@@ -166,23 +166,68 @@ describe('TimerService (Web)', () => {
     expect(service.isUrgent()).toBe(false);
   });
 
-  it('marks timer as urgent in the last 10 seconds and shows finished pulse at 0', () => {
-    service.start(12, 'Lat Machine');
+  it('marks timer as urgent in the last 5 seconds and transitions to positive overtime at 0', () => {
+    service.start(10, 'Lat Machine');
     expect(service.isUrgent()).toBe(false);
 
-    vi.advanceTimersByTime(2000);
-    expect(service.remainingSeconds()).toBe(10);
+    vi.advanceTimersByTime(5000);
+    expect(service.remainingSeconds()).toBe(5);
     expect(service.isUrgent()).toBe(true);
 
-    vi.advanceTimersByTime(10200);
-    expect(service.justCompleted()).toBe(true);
+    vi.advanceTimersByTime(5200);
+    expect(service.isOvertime()).toBe(true);
     expect(service.isActive()).toBe(true);
     expect(service.isRunning()).toBe(false);
+    expect(service.isUrgent()).toBe(false);
     expect(service.remainingSeconds()).toBe(0);
+    expect(service.formattedOvertime()).toBe('+00:00');
 
-    vi.advanceTimersByTime(2600);
-    expect(service.justCompleted()).toBe(false);
+    vi.advanceTimersByTime(25000);
+    expect(service.overtimeSeconds()).toBe(25);
+    expect(service.formattedOvertime()).toBe('+00:25');
+    expect(service.formattedTotalActualRest()).toBe('00:35');
+  });
+
+  it('captures exact rest on confirmStartNextSet and consumes it for the matching exercise', () => {
+    service.start(90, 'Squat', 'workout-1', 'exercise-42');
+    vi.advanceTimersByTime(90200);
+
+    expect(service.isOvertime()).toBe(true);
+
+    vi.advanceTimersByTime(35000);
+    expect(service.overtimeSeconds()).toBe(35);
+    expect(service.formattedTotalActualRest()).toBe('02:05');
+
+    const captured = service.confirmStartNextSet();
+    expect(captured).toEqual({
+      exerciseId: 'exercise-42',
+      targetRestSeconds: 90,
+      extraRestSeconds: 35,
+      actualRestSeconds: 125,
+    });
+    expect(service.isOvertime()).toBe(false);
     expect(service.isActive()).toBe(false);
+    expect(service.capturedRest()).toEqual(captured);
+
+    expect(service.consumeCapturedRest('exercise-99')).toBeNull();
+    expect(service.consumeCapturedRest('exercise-42')).toBe(125);
+    expect(service.capturedRest()).toBeNull();
+  });
+
+  it('dismisses overtime without capturing rest', () => {
+    service.start(60, 'Deadlift', 'workout-2', 'exercise-7');
+    vi.advanceTimersByTime(60200);
+
+    expect(service.isOvertime()).toBe(true);
+
+    vi.advanceTimersByTime(20000);
+    expect(service.overtimeSeconds()).toBe(20);
+
+    service.dismissOvertime();
+    expect(service.isOvertime()).toBe(false);
+    expect(service.isActive()).toBe(false);
+    expect(service.capturedRest()).toBeNull();
+    expect(service.consumeCapturedRest('exercise-7')).toBeNull();
   });
 
   it('supports addSeconds (+15 / -15) and skip', () => {
@@ -356,7 +401,7 @@ describe('TimerService (RestTimerNative Android bridge)', () => {
     });
   });
 
-  it('resets silently without firing a delayed alert when expired far in the past (#1)', async () => {
+  it('transitions silently to overtime without firing a delayed alert when expired far in the past (#1)', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-12-04T12:00:00Z'));
     const vibrateSpy = vi.fn();
@@ -380,7 +425,10 @@ describe('TimerService (RestTimerNative Android bridge)', () => {
     vi.setSystemTime(new Date('2026-12-04T12:00:40Z'));
     await service.syncFromNative();
 
-    expect(service.isActive()).toBe(false);
+    expect(service.isOvertime()).toBe(true);
+    expect(service.isActive()).toBe(true);
+    expect(service.overtimeSeconds()).toBe(30);
+    expect(service.formattedOvertime()).toBe('+00:30');
     expect(vibrateSpy).not.toHaveBeenCalled();
   });
 

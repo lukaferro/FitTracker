@@ -118,6 +118,11 @@ const TRANSLATIONS = {
     'timer.paused': 'PAUSA',
     'timer.go': 'VAI!',
     'timer.rest': 'RECUPERO',
+    'timer.overtimeLabel': 'EXTRA',
+    'timer.totalRest': 'Tot.',
+    'timer.startSet': 'INIZIA SERIE',
+    'workout.capturedRestReady': 'Recupero registrato',
+    'workout.actualRestBadge': 'Rec.',
 
     // Stats & AI Coach
     'stats.aiCoach': 'COACH TATTICO AI',
@@ -453,6 +458,11 @@ const TRANSLATIONS = {
     'timer.paused': 'PAUSED',
     'timer.go': 'GO!',
     'timer.rest': 'REST',
+    'timer.overtimeLabel': 'EXTRA',
+    'timer.totalRest': 'Tot.',
+    'timer.startSet': 'START SET',
+    'workout.capturedRestReady': 'Rest recorded',
+    'workout.actualRestBadge': 'Rest',
 
     // Stats & AI Coach
     'stats.aiCoach': 'AI TACTICAL COACH',

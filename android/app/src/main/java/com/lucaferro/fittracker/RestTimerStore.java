@@ -13,6 +13,12 @@ final class RestTimerStore {
     private static final String KEY_ENDS_AT = "ends_at";
     private static final String KEY_REMAINING_SECONDS = "remaining_seconds";
     private static final String KEY_TOTAL_SECONDS = "total_seconds";
+    private static final String KEY_OVERTIME = "overtime";
+    private static final String KEY_COMPLETED_AT = "completed_at";
+    private static final String KEY_CAPTURED_ACTUAL_REST = "captured_actual_rest_seconds";
+    private static final String KEY_CAPTURED_EXTRA_REST = "captured_extra_rest_seconds";
+    private static final String KEY_CAPTURED_TARGET_REST = "captured_target_rest_seconds";
+    private static final String KEY_CAPTURED_EXERCISE_ID = "captured_exercise_id";
     private static final String KEY_EXERCISE_NAME = "exercise_name";
     private static final String KEY_SET_INFO = "set_info";
     private static final String KEY_WORKOUT_ID = "workout_id";
@@ -41,6 +47,12 @@ final class RestTimerStore {
         long endsAt;
         int remainingSeconds;
         int totalSeconds;
+        boolean overtime;
+        long completedAt;
+        int capturedActualRestSeconds;
+        int capturedExtraRestSeconds;
+        int capturedTargetRestSeconds;
+        String capturedExerciseId = "";
         String exerciseName = "";
         String setInfo = "";
         String workoutId = "";
@@ -59,6 +71,10 @@ final class RestTimerStore {
         String labelFinishedBodyWithExercise = "Pronto per la prossima serie di %s";
 
         JSObject toJSObject(boolean completed) {
+            int overtimeSeconds = 0;
+            if (overtime && completedAt > 0L) {
+                overtimeSeconds = (int) Math.max(0L, (System.currentTimeMillis() - completedAt) / 1000L);
+            }
             JSObject obj = new JSObject();
             obj.put("active", active);
             obj.put("running", active && !paused);
@@ -66,6 +82,13 @@ final class RestTimerStore {
             obj.put("endsAt", endsAt);
             obj.put("remainingSeconds", remainingSeconds);
             obj.put("totalSeconds", totalSeconds);
+            obj.put("overtime", overtime);
+            obj.put("completedAt", completedAt);
+            obj.put("overtimeSeconds", overtimeSeconds);
+            obj.put("capturedActualRestSeconds", capturedActualRestSeconds);
+            obj.put("capturedExtraRestSeconds", capturedExtraRestSeconds);
+            obj.put("capturedTargetRestSeconds", capturedTargetRestSeconds);
+            obj.put("capturedExerciseId", capturedExerciseId != null ? capturedExerciseId : "");
             obj.put("exerciseName", exerciseName != null ? exerciseName : "");
             obj.put("setInfo", setInfo != null ? setInfo : "");
             obj.put("workoutId", workoutId != null ? workoutId : "");
@@ -87,6 +110,12 @@ final class RestTimerStore {
         s.endsAt = sp.getLong(KEY_ENDS_AT, 0L);
         s.remainingSeconds = Math.max(0, sp.getInt(KEY_REMAINING_SECONDS, 0));
         s.totalSeconds = Math.max(0, sp.getInt(KEY_TOTAL_SECONDS, 0));
+        s.overtime = sp.getBoolean(KEY_OVERTIME, false);
+        s.completedAt = sp.getLong(KEY_COMPLETED_AT, 0L);
+        s.capturedActualRestSeconds = Math.max(0, sp.getInt(KEY_CAPTURED_ACTUAL_REST, 0));
+        s.capturedExtraRestSeconds = Math.max(0, sp.getInt(KEY_CAPTURED_EXTRA_REST, 0));
+        s.capturedTargetRestSeconds = Math.max(0, sp.getInt(KEY_CAPTURED_TARGET_REST, 0));
+        s.capturedExerciseId = sp.getString(KEY_CAPTURED_EXERCISE_ID, "");
         s.exerciseName = sp.getString(KEY_EXERCISE_NAME, "");
         s.setInfo = sp.getString(KEY_SET_INFO, "");
         s.workoutId = sp.getString(KEY_WORKOUT_ID, "");
@@ -111,6 +140,18 @@ final class RestTimerStore {
 
     static State loadNormalizedState(Context context) {
         State s = loadRawState(context);
+        if (s.overtime) {
+            s.active = false;
+            s.paused = false;
+            s.endsAt = 0L;
+            s.remainingSeconds = 0;
+            if (s.completedAt <= 0L) {
+                s.completedAt = System.currentTimeMillis();
+                saveState(context, s);
+            }
+            return s;
+        }
+
         if (!s.active) {
             s.paused = false;
             s.endsAt = 0L;
@@ -132,12 +173,13 @@ final class RestTimerStore {
 
         long msLeft = s.endsAt - System.currentTimeMillis();
         if (msLeft <= 0L) {
-            clearTimerState(context);
+            s.overtime = true;
+            s.completedAt = s.endsAt > 0L ? s.endsAt : System.currentTimeMillis();
             s.active = false;
             s.paused = false;
             s.endsAt = 0L;
             s.remainingSeconds = 0;
-            s.totalSeconds = 0;
+            saveState(context, s);
             return s;
         }
 
@@ -153,6 +195,12 @@ final class RestTimerStore {
             .putLong(KEY_ENDS_AT, s.endsAt)
             .putInt(KEY_REMAINING_SECONDS, s.remainingSeconds)
             .putInt(KEY_TOTAL_SECONDS, s.totalSeconds)
+            .putBoolean(KEY_OVERTIME, s.overtime)
+            .putLong(KEY_COMPLETED_AT, s.completedAt)
+            .putInt(KEY_CAPTURED_ACTUAL_REST, s.capturedActualRestSeconds)
+            .putInt(KEY_CAPTURED_EXTRA_REST, s.capturedExtraRestSeconds)
+            .putInt(KEY_CAPTURED_TARGET_REST, s.capturedTargetRestSeconds)
+            .putString(KEY_CAPTURED_EXERCISE_ID, s.capturedExerciseId != null ? s.capturedExerciseId : "")
             .putString(KEY_EXERCISE_NAME, s.exerciseName != null ? s.exerciseName : "")
             .putString(KEY_SET_INFO, s.setInfo != null ? s.setInfo : "")
             .putString(KEY_WORKOUT_ID, s.workoutId != null ? s.workoutId : "")
@@ -179,6 +227,18 @@ final class RestTimerStore {
             .putLong(KEY_ENDS_AT, 0L)
             .putInt(KEY_REMAINING_SECONDS, 0)
             .putInt(KEY_TOTAL_SECONDS, 0)
+            .putBoolean(KEY_OVERTIME, false)
+            .putLong(KEY_COMPLETED_AT, 0L)
+            .commit();
+    }
+
+    static void clearCapturedRest(Context context) {
+        prefs(context)
+            .edit()
+            .putInt(KEY_CAPTURED_ACTUAL_REST, 0)
+            .putInt(KEY_CAPTURED_EXTRA_REST, 0)
+            .putInt(KEY_CAPTURED_TARGET_REST, 0)
+            .putString(KEY_CAPTURED_EXERCISE_ID, "")
             .commit();
     }
 

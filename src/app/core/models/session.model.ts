@@ -22,6 +22,7 @@ export interface SetLog {
   completed_at: string;
   variant_name?: string | null;
   execution_order?: number | null;
+  actual_rest_seconds?: number | null;
 }
 
 export interface NewSetLog {
@@ -36,6 +37,7 @@ export interface NewSetLog {
   completed_at?: string;
   variant_name?: string | null;
   execution_order?: number | null;
+  actual_rest_seconds?: number | null;
 }
 
 export interface SessionExerciseLog {
@@ -65,6 +67,14 @@ export interface ActiveSetRow {
   variantName?: string | null;
   suggestion?: NextSetSuggestion | null;
   manuallyEdited?: boolean;
+  actualRestSeconds?: number | null;
+}
+
+export interface CapturedRestInfo {
+  exerciseId: string;
+  targetRestSeconds: number;
+  extraRestSeconds: number;
+  actualRestSeconds: number;
 }
 
 export interface ExerciseHistorySummary {

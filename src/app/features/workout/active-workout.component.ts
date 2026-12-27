@@ -190,6 +190,7 @@ interface SessionPersonalRecord {
                   [canMoveDown]="!last"
                   [completionPulse]="completionPulseByExercise().get(ex.id) ?? 0"
                   [restorationMeta]="restorationMetaByExercise().get(ex.id)"
+                  [capturedRest]="timerService.capturedRest()?.exerciseId === ex.id ? timerService.capturedRest() : null"
                   (fieldChanged)="onSetFieldChanged(ex.id, $event)"
                   (setToggled)="onSetToggled(ex, $event)"
                   (warmupToggled)="onWarmupToggled(ex.id, $event)"
@@ -1094,6 +1095,9 @@ export class ActiveWorkoutComponent implements OnInit {
       this.getActiveHistoryForExercise(exercise)?.readyToIncreaseWeight ?? false;
 
     const executionOrder = this.registerExerciseExecution(exercise.id);
+    const capturedRestSeconds = !target.isWarmup
+      ? this.timerService.consumeCapturedRest(exercise.id)
+      : null;
 
     const nextRowsSnapshot = [...rows];
     const targetIdx = nextRowsSnapshot.findIndex((r) => r.localId === localId);
@@ -1120,6 +1124,7 @@ export class ActiveWorkoutComponent implements OnInit {
             weightKg: resolvedWeight,
             reps: resolvedReps,
             variantName: activeVariant,
+            actualRestSeconds: capturedRestSeconds ?? row.actualRestSeconds ?? null,
             completed: true,
             syncStatus: 'pending' as const,
           };
@@ -1189,6 +1194,7 @@ export class ActiveWorkoutComponent implements OnInit {
           is_warmup: target.isWarmup,
           variant_name: activeVariant,
           execution_order: executionOrder,
+          actual_rest_seconds: capturedRestSeconds ?? target.actualRestSeconds ?? null,
         },
         target.logId
       )

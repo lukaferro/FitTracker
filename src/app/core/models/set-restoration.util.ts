@@ -88,6 +88,7 @@ export function buildRestoredSetRows(
       variantName: existing?.variant_name ?? variantName ?? null,
       suggestion: null,
       manuallyEdited: false,
+      actualRestSeconds: existing?.actual_rest_seconds ?? null,
     });
   }
 

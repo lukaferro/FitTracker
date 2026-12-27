@@ -23,6 +23,7 @@ const OFFLINE_QUEUE_STORAGE_KEY = 'fittracker_offline_queue';
 export const SELECTED_WORKOUT_STORAGE_KEY = 'fittracker_selected_workout_id_v1';
 export const EXERCISE_VARIANTS_CACHE_KEY = 'fittracker_exercise_variants_v1';
 export const SESSION_EXERCISE_LOGS_CACHE_KEY = 'fittracker_session_exercise_logs_v1';
+export const SET_ACTUAL_REST_CACHE_KEY = 'fittracker_set_actual_rest_v1';
 
 interface WorkoutsLocalCache {
   active: WorkoutWithExercises[];
@@ -844,6 +845,12 @@ export class WorkoutService {
         Number.isFinite(payload.execution_order)
           ? Math.max(1, Math.round(payload.execution_order))
           : null,
+      actual_rest_seconds:
+        typeof payload.actual_rest_seconds === 'number' &&
+        Number.isFinite(payload.actual_rest_seconds) &&
+        payload.actual_rest_seconds > 0
+          ? Math.round(payload.actual_rest_seconds)
+          : null,
     };
 
     const isPendingInsert = Boolean(
@@ -869,7 +876,11 @@ export class WorkoutService {
 
         if (
           error &&
-          isMissingColumnError(error, ['variant_name', 'execution_order'])
+          isMissingColumnError(error, [
+            'variant_name',
+            'execution_order',
+            'actual_rest_seconds',
+          ])
         ) {
           const legacyPayload = this.stripExtendedSetColumns(normalizedPayload);
           ({ data, error } = await this.supabase
@@ -882,6 +893,12 @@ export class WorkoutService {
 
         if (error || !data) {
           throw error ?? new Error('Aggiornamento serie fallito');
+        }
+        if (normalizedPayload.actual_rest_seconds) {
+          this.cacheSetActualRest(
+            (data as { id: string }).id,
+            normalizedPayload.actual_rest_seconds
+          );
         }
         return { logId: (data as { id: string }).id, synced: true };
       } catch {
@@ -902,7 +919,11 @@ export class WorkoutService {
 
       if (
         error &&
-        isMissingColumnError(error, ['variant_name', 'execution_order'])
+        isMissingColumnError(error, [
+          'variant_name',
+          'execution_order',
+          'actual_rest_seconds',
+        ])
       ) {
         const legacyPayload = this.stripExtendedSetColumns(upsertPayload);
         ({ error } = await this.supabase
@@ -912,6 +933,9 @@ export class WorkoutService {
 
       if (error) {
         throw error;
+      }
+      if (normalizedPayload.actual_rest_seconds) {
+        this.cacheSetActualRest(logId, normalizedPayload.actual_rest_seconds);
       }
       if (isPendingInsert) {
         this.removePendingSetFromQueue(logId);
@@ -1383,7 +1407,11 @@ export class WorkoutService {
             });
           if (
             error &&
-            isMissingColumnError(error, ['variant_name', 'execution_order'])
+            isMissingColumnError(error, [
+              'variant_name',
+              'execution_order',
+              'actual_rest_seconds',
+            ])
           ) {
             ({ error } = await this.supabase
               .from('set_logs')
@@ -1401,7 +1429,11 @@ export class WorkoutService {
             .eq('id', item.logId);
           if (
             error &&
-            isMissingColumnError(error, ['variant_name', 'execution_order'])
+            isMissingColumnError(error, [
+              'variant_name',
+              'execution_order',
+              'actual_rest_seconds',
+            ])
           ) {
             ({ error } = await this.supabase
               .from('set_logs')
@@ -2071,9 +2103,30 @@ export class WorkoutService {
     }
   }
 
-  private stripExtendedSetColumns(payload: NewSetLog): Omit<NewSetLog, 'variant_name' | 'execution_order'> {
-    const { variant_name: _v, execution_order: _o, ...rest } = payload;
+  private stripExtendedSetColumns(
+    payload: NewSetLog
+  ): Omit<NewSetLog, 'variant_name' | 'execution_order' | 'actual_rest_seconds'> {
+    const {
+      variant_name: _v,
+      execution_order: _o,
+      actual_rest_seconds: _r,
+      ...rest
+    } = payload;
     return rest;
+  }
+
+  private cacheSetActualRest(logId: string, seconds: number): void {
+    if (!logId || !Number.isFinite(seconds) || seconds <= 0 || typeof localStorage === 'undefined') {
+      return;
+    }
+    try {
+      const raw = localStorage.getItem(SET_ACTUAL_REST_CACHE_KEY);
+      const map = raw ? (JSON.parse(raw) as Record<string, number>) : {};
+      map[logId] = Math.round(seconds);
+      localStorage.setItem(SET_ACTUAL_REST_CACHE_KEY, JSON.stringify(map));
+    } catch {
+      // Ignore storage errors
+    }
   }
 
   private async fetchLatestExerciseNotes(

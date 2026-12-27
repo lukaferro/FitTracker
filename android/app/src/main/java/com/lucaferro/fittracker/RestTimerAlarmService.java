@@ -32,8 +32,8 @@ import java.util.Locale;
  * - Drives looping alarm sound + continuous vibration directly from the service
  *   so pulling down the notification shade NEVER interrupts the alarm.
  * - Requests transient ducking audio focus so music lowers automatically.
- * - Posts a high-importance silent channel notification with full-screen intent
- *   targeting RestAlarmActivity.
+ * - Posts a high-importance silent channel notification with upward overtime
+ *   chronometer and actions to silence the alarm or start the next set.
  */
 public class RestTimerAlarmService extends Service {
 
@@ -48,6 +48,7 @@ public class RestTimerAlarmService extends Service {
     static final String EXTRA_TITLE = "alarm_title";
     static final String EXTRA_BODY = "alarm_body";
     static final String EXTRA_STOP_LABEL = "alarm_stop_label";
+    static final String EXTRA_COMPLETED_AT = "alarm_completed_at";
 
     private static final long AUTO_STOP_TIMEOUT_MS = 60_000L;
     private static final long[] VIBRATION_PATTERN = new long[] { 0L, 650L, 300L, 650L, 450L };
@@ -86,6 +87,10 @@ public class RestTimerAlarmService extends Service {
         serviceIntent.putExtra(EXTRA_TITLE, state.labelFinishedTitle);
         serviceIntent.putExtra(EXTRA_BODY, body);
         serviceIntent.putExtra(EXTRA_STOP_LABEL, state.labelStopAlarm);
+        serviceIntent.putExtra(
+            EXTRA_COMPLETED_AT,
+            state.completedAt > 0L ? state.completedAt : System.currentTimeMillis()
+        );
 
         try {
             ContextCompat.startForegroundService(context, serviceIntent);
@@ -141,6 +146,12 @@ public class RestTimerAlarmService extends Service {
         String stopLabel = intent != null && intent.getStringExtra(EXTRA_STOP_LABEL) != null
             ? intent.getStringExtra(EXTRA_STOP_LABEL)
             : "Ferma sveglia";
+        long completedAtMs = intent != null
+            ? intent.getLongExtra(EXTRA_COMPLETED_AT, System.currentTimeMillis())
+            : System.currentTimeMillis();
+        if (completedAtMs <= 0L) {
+            completedAtMs = System.currentTimeMillis();
+        }
 
         Notification notification = buildAlarmNotification(
             title,
@@ -149,7 +160,8 @@ public class RestTimerAlarmService extends Service {
             setInfo,
             workoutId,
             exerciseId,
-            stopLabel
+            stopLabel,
+            completedAtMs
         );
 
         try {
@@ -192,29 +204,9 @@ public class RestTimerAlarmService extends Service {
         String setInfo,
         String workoutId,
         String exerciseId,
-        String stopLabel
+        String stopLabel,
+        long completedAtMs
     ) {
-        Intent fullScreenIntent = new Intent(this, RestAlarmActivity.class);
-        fullScreenIntent.addFlags(
-            Intent.FLAG_ACTIVITY_NEW_TASK
-                | Intent.FLAG_ACTIVITY_SINGLE_TOP
-                | Intent.FLAG_ACTIVITY_CLEAR_TOP
-        );
-        fullScreenIntent.putExtra(EXTRA_TITLE, title);
-        fullScreenIntent.putExtra(EXTRA_BODY, body);
-        fullScreenIntent.putExtra(EXTRA_EXERCISE_NAME, exerciseName);
-        fullScreenIntent.putExtra(EXTRA_SET_INFO, setInfo);
-        fullScreenIntent.putExtra(EXTRA_WORKOUT_ID, workoutId);
-        fullScreenIntent.putExtra(EXTRA_EXERCISE_ID, exerciseId);
-        fullScreenIntent.putExtra(EXTRA_STOP_LABEL, stopLabel);
-
-        PendingIntent fullScreenPi = PendingIntent.getActivity(
-            this,
-            3101,
-            fullScreenIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
-        );
-
         Intent openIntent = new Intent(this, MainActivity.class);
         openIntent.setAction(RestTimerController.ACTION_OPEN_WORKOUT);
         openIntent.addFlags(
@@ -244,16 +236,25 @@ public class RestTimerAlarmService extends Service {
             PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
         );
 
+        Intent startSetIntent = new Intent(this, RestTimerActionReceiver.class);
+        startSetIntent.setAction(RestTimerController.ACTION_START_NEXT_SET);
+        PendingIntent startSetPi = PendingIntent.getBroadcast(
+            this,
+            3104,
+            startSetIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+        );
+
         Notification.Action stopAction = new Notification.Action.Builder(
             R.drawable.ic_notif_skip,
             stopLabel,
             dismissPi
         ).build();
 
-        Notification.Action openAction = new Notification.Action.Builder(
-            R.drawable.ic_stat_dumbbell,
-            "Apri",
-            openPi
+        Notification.Action startSetAction = new Notification.Action.Builder(
+            R.drawable.ic_notif_play,
+            "Inizia serie",
+            startSetPi
         ).build();
 
         Notification.Builder builder = new Notification.Builder(
@@ -264,15 +265,18 @@ public class RestTimerAlarmService extends Service {
             .setColor(0xFF22C55E)
             .setContentTitle(title)
             .setContentText(body)
+            .setWhen(completedAtMs)
+            .setShowWhen(true)
+            .setUsesChronometer(true)
+            .setChronometerCountDown(false)
             .setOngoing(true)
             .setAutoCancel(false)
             .setOnlyAlertOnce(false)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setCategory(Notification.CATEGORY_ALARM)
             .setContentIntent(openPi)
-            .setFullScreenIntent(fullScreenPi, true)
             .addAction(stopAction)
-            .addAction(openAction);
+            .addAction(startSetAction);
 
         return builder.build();
     }

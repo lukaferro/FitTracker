@@ -12,6 +12,7 @@ import {
 } from '@angular/core';
 import {
   ActiveSetRow,
+  CapturedRestInfo,
   Exercise,
   ExerciseHistorySummary,
   formatRestTime,
@@ -536,6 +537,11 @@ export interface LegacyVariantMigrationEvent {
                 } @else {
                   <span class="text-outline">—</span>
                 }
+                @if (row.completed && row.actualRestSeconds && row.actualRestSeconds > 0) {
+                  <div class="mt-0.5 text-[9px] font-semibold text-tertiary tabular-nums">
+                    ⏱{{ formatRestSeconds(row.actualRestSeconds) }}
+                  </div>
+                }
               </div>
 
               <!-- Weight Input -->
@@ -711,6 +717,7 @@ export class ExerciseCardComponent {
   readonly canMoveDown = input<boolean>(false);
   readonly completionPulse = input<number>(0);
   readonly restorationMeta = input<SetRestorationMeta | undefined>(undefined);
+  readonly capturedRest = input<CapturedRestInfo | null>(null);
 
   readonly fieldChanged = output<SetFieldChangeEvent>();
   readonly setToggled = output<string>();
@@ -1011,5 +1018,12 @@ export class ExerciseCardComponent {
       this.isCelebrating.set(false);
       this.celebrateTimeout = null;
     }, 1150);
+  }
+
+  protected formatRestSeconds(seconds: number): string {
+    const clamped = Math.max(0, Math.round(seconds));
+    const mins = Math.floor(clamped / 60);
+    const rem = clamped % 60;
+    return `${String(mins).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
   }
 }

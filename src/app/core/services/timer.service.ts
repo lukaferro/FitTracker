@@ -12,7 +12,7 @@ import {
   registerPlugin,
 } from '@capacitor/core';
 import { I18nService } from '../../features/shared/i18n.service';
-import type { ScheduledReminderItem } from '../models';
+import type { CapturedRestInfo, ScheduledReminderItem } from '../models';
 
 export interface RestTimerNativeLabels {
   pause: string;
@@ -35,6 +35,13 @@ export interface RestTimerNativeState {
   endsAt: number;
   remainingSeconds: number;
   totalSeconds: number;
+  overtime?: boolean;
+  completedAt?: number;
+  overtimeSeconds?: number;
+  capturedActualRestSeconds?: number;
+  capturedExtraRestSeconds?: number;
+  capturedTargetRestSeconds?: number;
+  capturedExerciseId?: string;
   exerciseName: string;
   setInfo?: string;
   workoutId: string;
@@ -62,6 +69,8 @@ export interface RestTimerNativePlugin {
   resume(): Promise<RestTimerNativeState>;
   addSeconds(options: { delta: number }): Promise<RestTimerNativeState>;
   cancel(options?: { emitEvent?: boolean }): Promise<RestTimerNativeState>;
+  confirmStartNextSet?(): Promise<RestTimerNativeState>;
+  clearCapturedRest?(): Promise<void>;
   getState(): Promise<RestTimerNativeState>;
   getPendingWorkoutId(): Promise<{
     workoutId?: string | null;
@@ -120,26 +129,30 @@ export class TimerService {
   private readonly nativeBridge = inject(REST_TIMER_NATIVE_BRIDGE);
 
   private intervalId: ReturnType<typeof setInterval> | null = null;
-  private finishedBannerTimeoutId: ReturnType<typeof setTimeout> | null = null;
+  private overtimeIntervalId: ReturnType<typeof setInterval> | null = null;
   private endsAt = 0;
+  private completedAtMs = 0;
   private activeWorkoutId = '';
   private activeExerciseId = '';
   private readonly listenerHandles: PluginListenerHandle[] = [];
 
   readonly remainingSeconds = signal(0);
   readonly totalSeconds = signal(0);
+  readonly targetRestSeconds = signal(0);
   readonly isRunning = signal(false);
   readonly isPaused = signal(false);
-  readonly justCompleted = signal(false);
+  readonly isOvertime = signal(false);
+  readonly overtimeSeconds = signal(0);
+  readonly capturedRest = signal<CapturedRestInfo | null>(null);
   readonly exerciseName = signal('');
   readonly setInfo = signal('');
   readonly pendingOpenWorkoutId = signal<string | null>(null);
   readonly pendingFocusExerciseId = signal<string | null>(null);
   readonly deferredOpenWorkoutId = signal<string | null>(null);
 
-  readonly isActive = computed(() => this.totalSeconds() > 0 || this.justCompleted());
+  readonly isActive = computed(() => this.totalSeconds() > 0 || this.isOvertime());
   readonly isUrgent = computed(
-    () => this.remainingSeconds() > 0 && this.remainingSeconds() <= 10
+    () => this.remainingSeconds() > 0 && this.remainingSeconds() <= 5
   );
   readonly progressPercent = computed(() => {
     const total = this.totalSeconds();
@@ -149,12 +162,11 @@ export class TimerService {
     const elapsed = total - this.remainingSeconds();
     return Math.min(100, Math.max(0, (elapsed / total) * 100));
   });
-  readonly formattedTime = computed(() => {
-    const secs = Math.max(0, this.remainingSeconds());
-    const mins = Math.floor(secs / 60);
-    const rem = secs % 60;
-    return `${String(mins).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
-  });
+  readonly formattedTime = computed(() => this.formatSeconds(this.remainingSeconds()));
+  readonly formattedOvertime = computed(() => `+${this.formatSeconds(this.overtimeSeconds())}`);
+  readonly formattedTotalActualRest = computed(() =>
+    this.formatSeconds(this.targetRestSeconds() + this.overtimeSeconds())
+  );
 
   constructor() {
     let visibilityHandler: (() => void) | null = null;
@@ -179,7 +191,7 @@ export class TimerService {
 
     this.destroyRef.onDestroy(() => {
       this.clearTimerInterval();
-      this.clearFinishedBannerTimeout();
+      this.clearOvertimeInterval();
       if (visibilityHandler && typeof document !== 'undefined') {
         document.removeEventListener('visibilitychange', visibilityHandler);
       }
@@ -199,9 +211,13 @@ export class TimerService {
   ): void {
     const clamped = Math.max(1, Math.min(600, Math.round(seconds)));
     this.clearTimerInterval();
-    this.clearFinishedBannerTimeout();
-    this.justCompleted.set(false);
+    this.clearOvertimeInterval();
+    this.isOvertime.set(false);
+    this.overtimeSeconds.set(0);
+    this.completedAtMs = 0;
+    this.capturedRest.set(null);
     this.totalSeconds.set(clamped);
+    this.targetRestSeconds.set(clamped);
     this.remainingSeconds.set(clamped);
     this.exerciseName.set(exerciseName);
     this.setInfo.set(setInfo);
@@ -257,10 +273,64 @@ export class TimerService {
     this.remainingSeconds.set(nextRemaining);
     if (nextRemaining > this.totalSeconds()) {
       this.totalSeconds.set(nextRemaining);
+      this.targetRestSeconds.set(nextRemaining);
     }
 
     if (!this.isPaused()) {
       this.endsAt = Date.now() + nextRemaining * 1000;
+    }
+  }
+
+  confirmStartNextSet(): CapturedRestInfo | null {
+    const target = Math.max(0, this.targetRestSeconds() || this.totalSeconds());
+    const extra = this.isOvertime() ? Math.max(0, this.overtimeSeconds()) : 0;
+    const actual = target + extra;
+    const captured: CapturedRestInfo | null =
+      actual > 0
+        ? {
+            exerciseId: this.activeExerciseId,
+            targetRestSeconds: target,
+            extraRestSeconds: extra,
+            actualRestSeconds: actual,
+          }
+        : null;
+
+    this.capturedRest.set(captured);
+    this.resetState();
+
+    if (
+      this.nativeBridge.isNative() &&
+      typeof this.nativeBridge.plugin.confirmStartNextSet === 'function'
+    ) {
+      void this.nativeBridge.plugin.confirmStartNextSet().catch(() => undefined);
+    }
+    return captured;
+  }
+
+  consumeCapturedRest(exerciseId?: string): number | null {
+    const current = this.capturedRest();
+    if (!current || current.actualRestSeconds <= 0) {
+      return null;
+    }
+    if (exerciseId && current.exerciseId && current.exerciseId !== exerciseId) {
+      return null;
+    }
+    this.capturedRest.set(null);
+    if (
+      this.nativeBridge.isNative() &&
+      typeof this.nativeBridge.plugin.clearCapturedRest === 'function'
+    ) {
+      void this.nativeBridge.plugin.clearCapturedRest().catch(() => undefined);
+    }
+    return current.actualRestSeconds;
+  }
+
+  dismissOvertime(): void {
+    this.resetState();
+    if (this.nativeBridge.isNative()) {
+      void this.nativeBridge.plugin
+        .cancel({ emitEvent: false })
+        .catch(() => undefined);
     }
   }
 
@@ -409,6 +479,44 @@ export class TimerService {
     const wasActive = this.isActive();
     const isHidden = typeof document !== 'undefined' && document.hidden;
 
+    if (
+      typeof state.capturedActualRestSeconds === 'number' &&
+      state.capturedActualRestSeconds > 0
+    ) {
+      this.capturedRest.set({
+        exerciseId: state.capturedExerciseId ?? '',
+        targetRestSeconds: Math.max(0, state.capturedTargetRestSeconds ?? 0),
+        extraRestSeconds: Math.max(0, state.capturedExtraRestSeconds ?? 0),
+        actualRestSeconds: Math.round(state.capturedActualRestSeconds),
+      });
+    }
+
+    if (state.overtime) {
+      if (state.completed && !isHidden) {
+        this.triggerAlert();
+      }
+      this.clearTimerInterval();
+      this.activeWorkoutId = state.workoutId ?? '';
+      this.activeExerciseId = state.exerciseId ?? '';
+      this.exerciseName.set(state.exerciseName ?? '');
+      this.setInfo.set(state.setInfo ?? '');
+      const target = Math.max(0, state.totalSeconds || this.targetRestSeconds());
+      this.totalSeconds.set(target);
+      this.targetRestSeconds.set(target);
+      this.remainingSeconds.set(0);
+      this.isRunning.set(false);
+      this.isPaused.set(false);
+      this.endsAt = 0;
+      this.completedAtMs =
+        typeof state.completedAt === 'number' && state.completedAt > 0
+          ? state.completedAt
+          : Date.now() - Math.max(0, state.overtimeSeconds ?? 0) * 1000;
+      this.isOvertime.set(true);
+      this.syncOvertimeFromClock();
+      this.startOvertimeTicker();
+      return;
+    }
+
     if (!state.active || state.totalSeconds <= 0) {
       // Only trigger in-app alert if native explicitly flagged completion while visible (#1).
       if (state.completed && wasActive && !isHidden) {
@@ -418,12 +526,16 @@ export class TimerService {
       return;
     }
 
+    this.clearOvertimeInterval();
+    this.isOvertime.set(false);
+    this.overtimeSeconds.set(0);
+    this.completedAtMs = 0;
     this.activeWorkoutId = state.workoutId ?? '';
     this.activeExerciseId = state.exerciseId ?? '';
     this.exerciseName.set(state.exerciseName ?? '');
     this.setInfo.set(state.setInfo ?? '');
-    this.justCompleted.set(false);
     this.totalSeconds.set(Math.max(1, state.totalSeconds));
+    this.targetRestSeconds.set(Math.max(1, state.totalSeconds));
 
     if (state.paused || !state.running) {
       this.clearTimerInterval();
@@ -440,11 +552,15 @@ export class TimerService {
         : Date.now() + Math.max(1, state.remainingSeconds) * 1000;
     const msLeft = targetEndsAt - Date.now();
     if (msLeft <= 0) {
-      // Stale expiration (> 2.5s ago while backgrounded) must reset silently (#1).
-      if (wasActive && !isHidden && msLeft > -2500) {
-        this.triggerAlert();
-      }
-      this.resetState();
+      this.clearTimerInterval();
+      this.remainingSeconds.set(0);
+      this.isRunning.set(false);
+      this.isPaused.set(false);
+      this.endsAt = 0;
+      this.completedAtMs = targetEndsAt;
+      this.isOvertime.set(true);
+      this.syncOvertimeFromClock();
+      this.startOvertimeTicker();
       return;
     }
 
@@ -525,44 +641,66 @@ export class TimerService {
 
   private completeTimer(): void {
     this.triggerAlert();
-    this.resetState(true);
-    if (this.nativeBridge.isNative()) {
-      void this.nativeBridge.plugin
-        .cancel({ emitEvent: false })
-        .catch(() => undefined);
-    }
-  }
-
-  private resetState(showFinishedPulse = false): void {
     this.clearTimerInterval();
-    this.clearFinishedBannerTimeout();
+    const target = Math.max(0, this.totalSeconds());
+    this.targetRestSeconds.set(target);
     this.remainingSeconds.set(0);
-    this.totalSeconds.set(0);
     this.isRunning.set(false);
     this.isPaused.set(false);
+    this.endsAt = 0;
+    this.completedAtMs = Date.now();
+    this.isOvertime.set(true);
+    this.overtimeSeconds.set(0);
+    this.startOvertimeTicker();
+  }
+
+  private resetState(): void {
+    this.clearTimerInterval();
+    this.clearOvertimeInterval();
+    this.remainingSeconds.set(0);
+    this.totalSeconds.set(0);
+    this.targetRestSeconds.set(0);
+    this.isRunning.set(false);
+    this.isPaused.set(false);
+    this.isOvertime.set(false);
+    this.overtimeSeconds.set(0);
+    this.completedAtMs = 0;
     this.activeWorkoutId = '';
     this.activeExerciseId = '';
     this.endsAt = 0;
-    if (showFinishedPulse) {
-      this.justCompleted.set(true);
-      this.finishedBannerTimeoutId = setTimeout(() => {
-        this.justCompleted.set(false);
-        this.exerciseName.set('');
-        this.setInfo.set('');
-        this.finishedBannerTimeoutId = null;
-      }, 2500);
-    } else {
-      this.justCompleted.set(false);
-      this.exerciseName.set('');
-      this.setInfo.set('');
+    this.exerciseName.set('');
+    this.setInfo.set('');
+  }
+
+  private startOvertimeTicker(): void {
+    this.clearOvertimeInterval();
+    this.overtimeIntervalId = setInterval(() => {
+      this.syncOvertimeFromClock();
+    }, 250);
+  }
+
+  private syncOvertimeFromClock(): void {
+    if (!this.isOvertime() || this.completedAtMs <= 0) {
+      return;
+    }
+    const elapsed = Math.max(0, Math.floor((Date.now() - this.completedAtMs) / 1000));
+    if (elapsed !== this.overtimeSeconds()) {
+      this.overtimeSeconds.set(elapsed);
     }
   }
 
-  private clearFinishedBannerTimeout(): void {
-    if (this.finishedBannerTimeoutId !== null) {
-      clearTimeout(this.finishedBannerTimeoutId);
-      this.finishedBannerTimeoutId = null;
+  private clearOvertimeInterval(): void {
+    if (this.overtimeIntervalId !== null) {
+      clearInterval(this.overtimeIntervalId);
+      this.overtimeIntervalId = null;
     }
+  }
+
+  private formatSeconds(totalSeconds: number): string {
+    const secs = Math.max(0, Math.floor(totalSeconds));
+    const mins = Math.floor(secs / 60);
+    const rem = secs % 60;
+    return `${String(mins).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
   }
 
   private saveLastActiveExerciseFallback(

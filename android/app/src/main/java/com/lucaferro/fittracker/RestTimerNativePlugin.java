@@ -309,6 +309,18 @@ public class RestTimerNativePlugin extends Plugin {
     }
 
     @PluginMethod
+    public void confirmStartNextSet(PluginCall call) {
+        RestTimerStore.State state = RestTimerController.confirmStartNextSet(getContext());
+        call.resolve(state.toJSObject(false));
+    }
+
+    @PluginMethod
+    public void clearCapturedRest(PluginCall call) {
+        RestTimerStore.clearCapturedRest(getContext());
+        call.resolve();
+    }
+
+    @PluginMethod
     public void getState(PluginCall call) {
         RestTimerStore.State state = RestTimerStore.loadNormalizedState(getContext());
         if (!state.active) {

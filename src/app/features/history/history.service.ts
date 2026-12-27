@@ -9,7 +9,10 @@ import {
   WorkoutSession,
 } from '../../core/models';
 import { SupabaseService } from '../../core/services/supabase.service';
-import { SESSION_EXERCISE_LOGS_CACHE_KEY } from '../../core/services/workout.service';
+import {
+  SESSION_EXERCISE_LOGS_CACHE_KEY,
+  SET_ACTUAL_REST_CACHE_KEY,
+} from '../../core/services/workout.service';
 
 export interface SessionExerciseSummary {
   exerciseId: string;
@@ -145,7 +148,7 @@ export class HistoryService {
         if (logsError) {
           throw logsError;
         }
-        rawLogs = (logsData ?? []) as SetLog[];
+        rawLogs = this.mergeCachedActualRest((logsData ?? []) as SetLog[]);
 
         rawExerciseMetaLogs = await this.fetchSessionExerciseMetaLogs(sessionIds);
       }
@@ -386,6 +389,30 @@ export class HistoryService {
     }
 
     return Array.from(merged.values());
+  }
+
+  private mergeCachedActualRest(logs: SetLog[]): SetLog[] {
+    if (typeof localStorage === 'undefined' || logs.length === 0) {
+      return logs;
+    }
+    try {
+      const raw = localStorage.getItem(SET_ACTUAL_REST_CACHE_KEY);
+      if (!raw) {
+        return logs;
+      }
+      const cache = JSON.parse(raw) as Record<string, number>;
+      return logs.map((log) => {
+        if (typeof log.actual_rest_seconds === 'number' && log.actual_rest_seconds > 0) {
+          return log;
+        }
+        const cached = cache[log.id];
+        return typeof cached === 'number' && cached > 0
+          ? { ...log, actual_rest_seconds: cached }
+          : log;
+      });
+    } catch {
+      return logs;
+    }
   }
 
   private formatShortDate(iso: string): string {
