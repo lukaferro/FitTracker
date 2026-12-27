@@ -4,6 +4,7 @@ import {
   computed,
   DestroyRef,
   effect,
+  ElementRef,
   inject,
   input,
   output,
@@ -130,81 +131,163 @@ export interface LegacyVariantMigrationEvent {
           </button>
         </div>
 
-        <button
-          type="button"
-          (click)="noteEditorOpen.set(!noteEditorOpen())"
-          [attr.aria-expanded]="noteEditorOpen()"
-          class="spring-interact inline-flex min-h-10 items-center gap-1.5 rounded-sm border px-3 font-mono text-[11px] font-semibold uppercase"
-          [class]="
-            noteEditorOpen() || hasSessionNote()
-              ? 'border-secondary/60 bg-secondary-container/40 text-secondary'
-              : 'border-outline-variant/80 bg-surface-container-low/80 text-on-surface-variant hover:border-primary hover:text-primary'
-          "
-        >
-          <span class="material-symbols-outlined text-[15px]" aria-hidden="true">
-            edit_note
-          </span>
-          <span>{{ i18n.t('workout.exerciseNoteBtn') }}</span>
-          @if (hasSessionNote()) {
-            <span class="h-1.5 w-1.5 rounded-full bg-secondary"></span>
-          }
-        </button>
-      </div>
-
-      <!-- Variant Selector & Quick Ad-Hoc Variant Form (#4 & #12) -->
-      <div class="mt-2.5 flex flex-col gap-2">
-        <div class="flex flex-wrap items-center gap-1.5">
-          @if (allVariantOptions().length > 0) {
-            <span class="font-mono text-[10px] font-semibold tracking-wider text-on-surface-variant uppercase">
-              {{ i18n.t('workout.variantLabel') }}:
-            </span>
+        <div class="flex items-center gap-1.5">
+          @if (allVariantOptions().length === 0) {
             <button
               type="button"
-              (click)="selectVariant(null)"
-              class="spring-interact min-h-9 rounded-sm border px-2.5 font-body text-[12px] font-bold"
-              [class]="
-                activeNormalizedVariant() === null
-                  ? 'border-primary bg-primary-container text-primary'
-                  : 'border-outline-variant/80 bg-surface-container-low text-on-surface-variant hover:border-primary'
-              "
+              data-testid="variant-add-inline"
+              (click)="toggleAdHocVariantForm()"
+              class="spring-interact inline-flex min-h-10 items-center gap-1 rounded-sm border border-dashed border-primary/50 bg-surface-container-low/70 px-2.5 font-mono text-[10px] font-semibold text-primary uppercase hover:border-primary"
             >
-              {{ exercise().name }}
+              <span>{{ i18n.t('workout.addVariant') }}</span>
             </button>
-            @for (variant of allVariantOptions(); track variant) {
-              @let isSelected = isVariantSelected(variant);
-              <button
-                type="button"
-                (click)="selectVariant(variant)"
-                class="spring-interact min-h-9 rounded-sm border px-2.5 font-body text-[12px] font-bold"
-                [class]="
-                  isSelected
-                    ? 'border-secondary bg-secondary-container/80 text-secondary'
-                    : 'border-outline-variant/80 bg-surface-container-low text-on-surface-variant hover:border-secondary'
-                "
-              >
-                {{ variant }}
-              </button>
-            }
           }
 
           <button
             type="button"
-            (click)="toggleAdHocVariantForm()"
-            class="spring-interact min-h-9 rounded-sm border border-dashed border-primary/50 bg-surface-container-low/70 px-2.5 font-mono text-[11px] font-semibold text-primary uppercase hover:border-primary"
+            (click)="noteEditorOpen.set(!noteEditorOpen())"
+            [attr.aria-expanded]="noteEditorOpen()"
+            class="spring-interact inline-flex min-h-10 items-center gap-1.5 rounded-sm border px-3 font-mono text-[11px] font-semibold uppercase"
+            [class]="
+              noteEditorOpen() || hasSessionNote()
+                ? 'border-secondary/60 bg-secondary-container/40 text-secondary'
+                : 'border-outline-variant/80 bg-surface-container-low/80 text-on-surface-variant hover:border-primary hover:text-primary'
+            "
           >
-            {{ i18n.t('workout.addVariant') }}
+            <span class="material-symbols-outlined text-[15px]" aria-hidden="true">
+              edit_note
+            </span>
+            <span>{{ i18n.t('workout.exerciseNoteBtn') }}</span>
+            @if (hasSessionNote()) {
+              <span class="h-1.5 w-1.5 rounded-full bg-secondary"></span>
+            }
           </button>
+        </div>
+      </div>
+
+      <!-- Variant Select Dropdown & Quick Ad-Hoc Variant Form (#4, #12, #21) -->
+      @if (allVariantOptions().length > 0 || showAdHocVariantForm() || (legacyParsedVariants().variants.length > 0 && !showInlineMigration()) || showInlineMigration()) {
+        <div class="mt-2.5 flex flex-col gap-2">
+          @if (allVariantOptions().length > 0) {
+            <div data-variant-dropdown-root class="relative flex flex-col gap-1">
+              <button
+                type="button"
+                data-testid="variant-select-trigger"
+                (click)="toggleVariantDropdown()"
+                [attr.aria-expanded]="variantDropdownOpen()"
+                aria-haspopup="listbox"
+                [attr.aria-label]="i18n.t('workout.selectVariantAria')"
+                class="spring-interact flex min-h-11 w-full items-center justify-between gap-2 rounded-sm border px-3 py-2 text-left transition-colors"
+                [class]="
+                  activeNormalizedVariant() !== null
+                    ? 'border-secondary/70 bg-secondary-container/30 text-secondary'
+                    : 'border-outline-variant/90 bg-surface-container-low/90 text-on-surface hover:border-primary'
+                "
+              >
+                <div class="flex min-w-0 flex-1 items-center gap-2">
+                  <span class="material-symbols-outlined shrink-0 text-[16px]" aria-hidden="true">
+                    swap_horiz
+                  </span>
+                  <span class="shrink-0 rounded-xs border border-current/35 px-1.5 py-0.5 font-mono text-[10px] font-bold tracking-wider uppercase">
+                    {{ i18n.t('workout.variantLabel') }} · {{ allVariantOptions().length + 1 }}
+                  </span>
+                  <span class="truncate font-body text-[13px] font-bold text-on-surface">
+                    {{ activeDisplayName() }}
+                  </span>
+                </div>
+                <span
+                  class="material-symbols-outlined shrink-0 text-[20px] transition-transform duration-150"
+                  [class.rotate-180]="variantDropdownOpen()"
+                  aria-hidden="true"
+                >
+                  expand_more
+                </span>
+              </button>
+
+              @if (variantDropdownOpen()) {
+                <div
+                  role="listbox"
+                  data-testid="variant-select-menu"
+                  class="flex max-h-60 flex-col divide-y divide-outline-variant/50 overflow-y-auto rounded-sm border border-primary/50 bg-surface-container-high/98 shadow-[0_12px_28px_rgba(0,0,0,0.65)]"
+                >
+                  <!-- Primary / Base Option -->
+                  <button
+                    type="button"
+                    role="option"
+                    data-testid="variant-option-primary"
+                    [attr.aria-selected]="activeNormalizedVariant() === null"
+                    (click)="chooseVariantFromDropdown(null)"
+                    class="flex min-h-11 w-full items-center justify-between gap-2 px-3 py-2 text-left font-body text-[13px] transition-colors"
+                    [class]="
+                      activeNormalizedVariant() === null
+                        ? 'bg-primary-container/55 font-bold text-primary'
+                        : 'text-on-surface hover:bg-surface-container'
+                    "
+                  >
+                    <div class="flex min-w-0 items-center gap-2">
+                      <span class="truncate">{{ exercise().name }}</span>
+                      <span class="shrink-0 rounded-xs border border-primary/40 bg-primary-container/40 px-1.5 py-0.5 font-mono text-[9px] font-bold text-primary uppercase">
+                        {{ i18n.t('workout.variantBaseTag') }}
+                      </span>
+                    </div>
+                    @if (activeNormalizedVariant() === null) {
+                      <span class="material-symbols-outlined shrink-0 text-[18px] text-primary" aria-hidden="true">
+                        check
+                      </span>
+                    }
+                  </button>
+
+                  <!-- Alternative Variants -->
+                  @for (variant of allVariantOptions(); track variant) {
+                    @let isSelected = isVariantSelected(variant);
+                    <button
+                      type="button"
+                      role="option"
+                      data-testid="variant-option-item"
+                      [attr.aria-selected]="isSelected"
+                      (click)="chooseVariantFromDropdown(variant)"
+                      class="flex min-h-11 w-full items-center justify-between gap-2 px-3 py-2 text-left font-body text-[13px] transition-colors"
+                      [class]="
+                        isSelected
+                          ? 'bg-secondary-container/55 font-bold text-secondary'
+                          : 'text-on-surface hover:bg-surface-container'
+                      "
+                    >
+                      <span class="truncate">{{ variant }}</span>
+                      @if (isSelected) {
+                        <span class="material-symbols-outlined shrink-0 text-[18px] text-secondary" aria-hidden="true">
+                          check
+                        </span>
+                      }
+                    </button>
+                  }
+
+                  <!-- Quick Add Ad-Hoc Variant Action inside Dropdown -->
+                  <button
+                    type="button"
+                    data-testid="variant-option-add"
+                    (click)="openAdHocFromDropdown()"
+                    class="flex min-h-11 w-full items-center gap-2 bg-surface-container-low/90 px-3 py-2 text-left font-mono text-[11px] font-bold text-primary uppercase hover:bg-primary-container/30"
+                  >
+                    <span class="material-symbols-outlined shrink-0 text-[16px]" aria-hidden="true">
+                      add
+                    </span>
+                    <span>{{ i18n.t('workout.addVariant') }}</span>
+                  </button>
+                </div>
+              }
+            </div>
+          }
 
           @if (legacyParsedVariants().variants.length > 0 && !showInlineMigration()) {
             <button
               type="button"
               (click)="openInlineMigration()"
-              class="spring-interact min-h-9 rounded-sm border border-secondary/60 bg-secondary-container/35 px-2.5 font-mono text-[10px] font-bold text-secondary uppercase"
+              class="spring-interact min-h-9 self-start rounded-sm border border-secondary/60 bg-secondary-container/35 px-2.5 font-mono text-[10px] font-bold text-secondary uppercase"
             >
               {{ i18n.t('migration.inlineChip') }} → {{ i18n.t('migration.splitNowBtn') }}
             </button>
           }
-        </div>
 
         @if (showInlineMigration()) {
           <div class="flex flex-col gap-2 rounded-sm border border-secondary/60 bg-secondary-container/20 p-2.5">
@@ -296,7 +379,8 @@ export interface LegacyVariantMigrationEvent {
             </div>
           </div>
         }
-      </div>
+        </div>
+      }
 
       <!-- Level Up / Double Progression Neon Badge -->
       @if (history()?.readyToIncreaseWeight) {
@@ -614,6 +698,7 @@ export interface LegacyVariantMigrationEvent {
 export class ExerciseCardComponent {
   protected readonly i18n = inject(I18nService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly elementRef = inject(ElementRef<HTMLElement>);
 
   readonly exercise = input.required<Exercise>();
   readonly sets = input.required<ActiveSetRow[]>();
@@ -645,6 +730,7 @@ export class ExerciseCardComponent {
   protected readonly notesExpanded = signal(false);
   protected readonly noteEditorOpen = signal(false);
   protected readonly showAdHocVariantForm = signal(false);
+  protected readonly variantDropdownOpen = signal(false);
   protected readonly adHocVariantInput = signal('');
   protected readonly saveAdHocToPlan = signal(false);
   protected readonly showInlineMigration = signal(false);
@@ -731,9 +817,28 @@ export class ExerciseCardComponent {
   });
 
   constructor() {
+    let onDocClick: ((event: MouseEvent) => void) | null = null;
+    if (typeof document !== 'undefined') {
+      onDocClick = (event: MouseEvent) => {
+        if (!this.variantDropdownOpen()) {
+          return;
+        }
+        const root = (
+          this.elementRef.nativeElement as HTMLElement
+        ).querySelector('[data-variant-dropdown-root]');
+        if (root && event.target instanceof Node && !root.contains(event.target)) {
+          this.variantDropdownOpen.set(false);
+        }
+      };
+      document.addEventListener('click', onDocClick, true);
+    }
+
     this.destroyRef.onDestroy(() => {
       if (this.celebrateTimeout !== null) {
         clearTimeout(this.celebrateTimeout);
+      }
+      if (onDocClick && typeof document !== 'undefined') {
+        document.removeEventListener('click', onDocClick, true);
       }
     });
 
@@ -809,6 +914,20 @@ export class ExerciseCardComponent {
   protected isVariantSelected(variant: string): boolean {
     const active = this.activeNormalizedVariant();
     return active !== null && active.toLowerCase() === variant.trim().toLowerCase();
+  }
+
+  protected toggleVariantDropdown(): void {
+    this.variantDropdownOpen.update((open) => !open);
+  }
+
+  protected chooseVariantFromDropdown(variant: string | null): void {
+    this.variantDropdownOpen.set(false);
+    this.selectVariant(variant);
+  }
+
+  protected openAdHocFromDropdown(): void {
+    this.variantDropdownOpen.set(false);
+    this.showAdHocVariantForm.set(true);
   }
 
   protected selectVariant(variant: string | null): void {
