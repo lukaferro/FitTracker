@@ -7,6 +7,7 @@ import {
   OnInit,
   signal,
 } from '@angular/core';
+import { LevelEmblemComponent } from './level-emblem.component';
 
 const MIN_MEDAL_GLITCH_MS = 6_000;
 const MAX_MEDAL_GLITCH_MS = 14_000;
@@ -14,6 +15,7 @@ const MEDAL_GLITCH_DURATION_MS = 145;
 
 @Component({
   selector: 'app-profile-medal',
+  imports: [LevelEmblemComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div
@@ -71,41 +73,12 @@ const MEDAL_GLITCH_DURATION_MS = 145;
         />
       </svg>
 
-      <!-- Core Arcade Crest SVG -->
-      <svg
-        aria-hidden="true"
-        viewBox="0 0 64 64"
-        class="relative h-[calc(100%-8px)] w-[calc(100%-8px)] drop-shadow-[0_0_8px_rgba(6,182,212,0.5)]"
+      <!-- Evolving Level Emblem (changes with level tier, #18) -->
+      <app-level-emblem
+        class="relative -mt-2 h-[calc(100%-16px)] w-[calc(100%-16px)]"
+        [level]="level()"
         [class.medal-glitch-active]="isGlitching()"
-        fill="none"
-      >
-        <defs>
-          <linearGradient id="medal-rim" x1="8" y1="6" x2="56" y2="58" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stop-color="#06B6D4" />
-            <stop offset="50%" stop-color="#F59E0B" />
-            <stop offset="100%" stop-color="#EC4899" />
-          </linearGradient>
-          <linearGradient id="medal-core" x1="16" y1="12" x2="48" y2="52" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stop-color="#083344" />
-            <stop offset="100%" stop-color="#191F32" />
-          </linearGradient>
-        </defs>
-
-        <!-- Side Arcade Crest Wings -->
-        <polygon points="12,20 3,27 12,34" fill="#F59E0B" fill-opacity="0.85" />
-        <polygon points="52,20 61,27 52,34" fill="#F59E0B" fill-opacity="0.85" />
-
-        <!-- Outer Octagonal Shield Crest -->
-        <polygon
-          points="32,5 52,14 55,34 43,52 32,59 21,52 9,34 12,14"
-          fill="url(#medal-core)"
-          stroke="url(#medal-rim)"
-          stroke-width="2.5"
-        />
-
-        <!-- Top Chevron Star -->
-        <polygon points="32,11 35,17 41,18 36,22 38,28 32,25 26,28 28,22 23,18 29,17" fill="#F59E0B" />
-      </svg>
+      />
 
       <!-- Level Plate -->
       <div

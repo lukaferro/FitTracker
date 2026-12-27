@@ -2,11 +2,12 @@ import { ChangeDetectionStrategy, Component, inject, input } from '@angular/core
 import { RouterLink } from '@angular/router';
 import { AmbientGlitchService } from './ambient-glitch.service';
 import { I18nService } from './i18n.service';
+import { LevelEmblemComponent } from './level-emblem.component';
 import { LfLogoComponent } from './lf-logo.component';
 
 @Component({
   selector: 'app-hud-header',
-  imports: [RouterLink, LfLogoComponent],
+  imports: [RouterLink, LfLogoComponent, LevelEmblemComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <header
@@ -17,9 +18,13 @@ import { LfLogoComponent } from './lf-logo.component';
 
         <div class="flex min-w-0 flex-col gap-0.5">
           <span
-            class="font-mono text-[11px] font-semibold tracking-wider text-primary uppercase tabular-nums sm:text-xs"
+            class="flex items-center gap-1.5 font-mono text-[11px] font-semibold tracking-wider text-primary uppercase tabular-nums sm:text-xs"
             [class.ambient-glitch-active]="ambientGlitch.isTitleGlitching()"
           >
+            <app-level-emblem
+              class="h-[22px] w-[22px] shrink-0"
+              [level]="level()"
+            />
             {{ subtitle() ?? i18n.t('header.player') + ' · LVL ' + level() }}
           </span>
           <h1
