@@ -59,6 +59,21 @@ describe('ReminderService (native permission bridges)', () => {
     expect(webCtx.plugin.getPermissionStatus).not.toHaveBeenCalled();
   });
 
+  it('delegates openBatteryOptimizationSettings() on native and returns null on web', async () => {
+    const nativeCtx = setup(true, {
+      openBatteryOptimizationSettings: vi.fn(async () => ({
+        ...sampleStatus,
+        batteryOptimizationIgnored: true,
+      })),
+    });
+    const result = await nativeCtx.service.openBatteryOptimizationSettings();
+    expect(result?.batteryOptimizationIgnored).toBe(true);
+
+    TestBed.resetTestingModule();
+    const webCtx = setup(false);
+    expect(await webCtx.service.openBatteryOptimizationSettings()).toBeNull();
+  });
+
   it('delegates openPromotedNotificationSettings() on native and returns null on web or when missing', async () => {
     const nativeCtx = setup(true);
     expect(await nativeCtx.service.openPromotedNotificationSettings()).toEqual(

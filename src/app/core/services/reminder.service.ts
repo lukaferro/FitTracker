@@ -192,6 +192,20 @@ export class ReminderService {
     }
   }
 
+  async openBatteryOptimizationSettings(): Promise<NativePermissionStatus | null> {
+    if (
+      !this.nativeBridge.isNative() ||
+      typeof this.nativeBridge.plugin.openBatteryOptimizationSettings !== 'function'
+    ) {
+      return null;
+    }
+    try {
+      return await this.nativeBridge.plugin.openBatteryOptimizationSettings();
+    } catch {
+      return null;
+    }
+  }
+
   private computeConsecutiveSessionStreak(
     sessions: readonly CompletedSessionDetail[],
     now: Date

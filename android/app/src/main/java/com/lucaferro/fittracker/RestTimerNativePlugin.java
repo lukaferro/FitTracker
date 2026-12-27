@@ -7,6 +7,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Build;
+import android.os.PowerManager;
 import android.provider.Settings;
 import androidx.activity.result.ActivityResult;
 import com.getcapacitor.JSArray;
@@ -137,8 +138,14 @@ public class RestTimerNativePlugin extends Plugin {
         return nm == null || nm.canPostPromotedNotifications();
     }
 
+    private boolean isIgnoringBatteryOptimizations() {
+        PowerManager pm = (PowerManager) getContext().getSystemService(Context.POWER_SERVICE);
+        return pm == null || pm.isIgnoringBatteryOptimizations(getContext().getPackageName());
+    }
+
     private JSObject buildPermissionResult() {
         JSObject res = new JSObject();
+        res.put("batteryOptimizationIgnored", isIgnoringBatteryOptimizations());
         res.put("notificationsGranted", !needsNotificationPermission());
         res.put("exactAlarmGranted", canScheduleExactAlarms());
         res.put("fullScreenIntentGranted", canUseFullScreenIntent());
@@ -171,6 +178,18 @@ public class RestTimerNativePlugin extends Plugin {
             } catch (Exception ignored) {
                 // Fall through and resolve current status
             }
+        }
+        call.resolve(buildPermissionResult());
+    }
+
+    @PluginMethod
+    public void openBatteryOptimizationSettings(PluginCall call) {
+        try {
+            Intent intent = new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS);
+            startActivityForResult(call, intent, "afterStartupExactAlarmActivity");
+            return;
+        } catch (Exception ignored) {
+            // Fall through and resolve current status
         }
         call.resolve(buildPermissionResult());
     }

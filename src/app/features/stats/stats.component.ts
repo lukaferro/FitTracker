@@ -707,6 +707,25 @@ import { computePlayerRpgProfile } from '../shared/rpg-stats.util';
                     <p class="mt-0.5 font-body text-[10px] leading-snug text-on-surface-variant">
                       {{ i18n.t('stats.permLiveUpdatesHint') }}
                     </p>
+                    <div class="flex items-center justify-between gap-2 font-mono text-[10px]">
+                      <span [class]="perm.batteryOptimizationIgnored !== false ? 'text-tertiary' : 'text-secondary'">
+                        ● {{ i18n.t('stats.permBattery') }}: {{ perm.batteryOptimizationIgnored !== false ? 'OK' : 'NO' }}
+                      </span>
+                      @if (perm.batteryOptimizationIgnored === false) {
+                        <button
+                          type="button"
+                          (click)="openBatteryOptimizationSettings()"
+                          class="rounded-sm border border-secondary/50 px-2 py-0.5 font-bold text-secondary uppercase"
+                        >
+                          {{ i18n.t('stats.permFix') }}
+                        </button>
+                      }
+                    </div>
+                    @if (perm.batteryOptimizationIgnored === false) {
+                      <p class="mt-0.5 font-body text-[10px] leading-snug text-on-surface-variant">
+                        {{ i18n.t('stats.permBatteryHint') }}
+                      </p>
+                    }
                   </div>
                 }
               </div>
@@ -1271,6 +1290,13 @@ export class StatsComponent implements OnInit {
     }
   }
 
+  protected async openBatteryOptimizationSettings(): Promise<void> {
+    const status = await this.reminderService.openBatteryOptimizationSettings();
+    if (status) {
+      this.permissionStatus.set(status);
+    }
+  }
+
   protected async sendTestReminder(): Promise<void> {
     const ok = await this.reminderService.scheduleTestReminder(5);
     this.importSuccessMessage.set(
@@ -1290,6 +1316,7 @@ export class StatsComponent implements OnInit {
   ): void {
     const checked = (event.target as HTMLInputElement).checked;
     this.reminderDraft.update((d) => ({ ...d, [field]: checked }));
+    void this.autoSaveReminders(field === 'enabled' && checked);
   }
 
   protected toggleReminderWeekday(weekday: Weekday): void {
@@ -1300,6 +1327,7 @@ export class StatsComponent implements OnInit {
         : [...d.trainingWeekdays, weekday];
       return { ...d, trainingWeekdays: next.length > 0 ? next : [weekday] };
     });
+    void this.autoSaveReminders(false);
   }
 
   protected formatReminderTime(hour: number, minute: number): string {
@@ -1317,7 +1345,23 @@ export class StatsComponent implements OnInit {
         workoutReminderHour: h,
         workoutReminderMinute: m,
       }));
+      void this.autoSaveReminders(false);
     }
+  }
+
+  /**
+   * Persists reminder preferences and reschedules native alarms immediately on every change (#9),
+   * so toggles never get lost waiting for the manual save button.
+   */
+  private async autoSaveReminders(requestPermissions: boolean): Promise<void> {
+    const draft = this.reminderDraft();
+    await this.userPreferences.saveReminderPreferences(draft);
+    if (requestPermissions) {
+      await this.timerService.requestNativePermissionsOnStartup();
+    }
+    await this.reminderService.syncNativeReminders();
+    await this.refreshPermissionStatus();
+    this.importSuccessMessage.set(this.i18n.t('stats.remindersSaved'));
   }
 
   protected async saveReminders(): Promise<void> {

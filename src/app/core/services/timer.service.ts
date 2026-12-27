@@ -54,6 +54,7 @@ export interface NativePermissionStatus {
   exactAlarmGranted: boolean;
   fullScreenIntentGranted?: boolean;
   promotedNotificationsGranted?: boolean;
+  batteryOptimizationIgnored?: boolean;
 }
 
 export interface RestTimerNativePlugin {
@@ -91,6 +92,7 @@ export interface RestTimerNativePlugin {
   openExactAlarmSettings?(): Promise<NativePermissionStatus>;
   openFullScreenIntentSettings?(): Promise<NativePermissionStatus>;
   openPromotedNotificationSettings?(): Promise<NativePermissionStatus>;
+  openBatteryOptimizationSettings?(): Promise<NativePermissionStatus>;
   requestPermissionsIfNeeded?(options?: { source?: string }): Promise<NativePermissionStatus>;
   addListener(
     eventName: 'restTimerStateChanged',
