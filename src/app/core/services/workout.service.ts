@@ -20,6 +20,7 @@ const ACTIVE_SESSION_STORAGE_KEY = 'fittracker_active_session_id';
 const ACTIVE_SESSION_DATA_STORAGE_KEY = 'fittracker_active_session_data_v1';
 const WORKOUTS_CACHE_STORAGE_KEY = 'fittracker_workouts_cache_v1';
 const OFFLINE_QUEUE_STORAGE_KEY = 'fittracker_offline_queue';
+export const SELECTED_WORKOUT_STORAGE_KEY = 'fittracker_selected_workout_id_v1';
 export const EXERCISE_VARIANTS_CACHE_KEY = 'fittracker_exercise_variants_v1';
 export const SESSION_EXERCISE_LOGS_CACHE_KEY = 'fittracker_session_exercise_logs_v1';
 
@@ -83,6 +84,7 @@ export class WorkoutService {
   readonly archivedWorkouts = signal<WorkoutWithExercises[]>([]);
   readonly recentSessions = signal<WorkoutSession[]>([]);
   readonly activeSession = signal<WorkoutSession | null>(null);
+  readonly selectedWorkoutId = signal<string | null>(this.readSelectedWorkoutId());
   readonly isLoading = signal(false);
   readonly errorMessage = signal<string | null>(null);
   readonly isOnline = signal(
@@ -145,6 +147,32 @@ export class WorkoutService {
     const nextIdx = (lastIdx + 1) % activeWorkouts.length;
     return activeWorkouts[nextIdx].id;
   });
+
+  readonly activeHeroWorkout = computed<WorkoutWithExercises | null>(() => {
+    const all = this.workouts();
+    if (all.length === 0) {
+      return null;
+    }
+    const chosenId = this.selectedWorkoutId();
+    if (chosenId) {
+      const chosen = all.find((w) => w.id === chosenId);
+      if (chosen) {
+        return chosen;
+      }
+    }
+    const recId = this.recommendedWorkoutId();
+    return all.find((w) => w.id === recId) ?? all[0];
+  });
+
+  setSelectedWorkoutId(workoutId: string | null): void {
+    const clean = workoutId?.trim() || null;
+    this.selectedWorkoutId.set(clean);
+    this.writeSelectedWorkoutId(clean);
+  }
+
+  clearSelectedWorkoutId(): void {
+    this.setSelectedWorkoutId(null);
+  }
 
   constructor() {
     if (typeof window !== 'undefined') {
@@ -265,6 +293,7 @@ export class WorkoutService {
           .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
 
         this.workouts.set(activeList);
+        this.pruneInvalidSelectedWorkoutId(activeList);
         this.archivedWorkouts.set(archivedList);
         this.writeWorkoutsCache(activeList, archivedList);
         this.recentSessions.set(rawSessions);
@@ -1118,6 +1147,7 @@ export class WorkoutService {
     }
 
     if (mode === 'complete') {
+      this.clearSelectedWorkoutId();
       this.recentSessions.update((list) =>
         list.map((s) =>
           ghostIdSet.has(s.id)
@@ -1586,6 +1616,7 @@ export class WorkoutService {
   ): void {
     this.activeSession.set(null);
     this.clearStoredSessionId();
+    this.clearSelectedWorkoutId();
     this.recentSessions.update((list) =>
       list.map((s) =>
         s.id === sessionId
@@ -1807,6 +1838,7 @@ export class WorkoutService {
     }
 
     this.workouts.set(cache.active);
+    this.pruneInvalidSelectedWorkoutId(cache.active);
     this.archivedWorkouts.set(cache.archived);
     this.hasLoadedOnce = true;
 
@@ -1890,6 +1922,7 @@ export class WorkoutService {
     this.hasLoadedOnce = false;
     this.lastLoadedAt = 0;
     this.clearStoredSessionId();
+    this.clearSelectedWorkoutId();
 
     if (typeof localStorage === 'undefined') {
       return;
@@ -1927,6 +1960,46 @@ export class WorkoutService {
         localStorage.removeItem(OFFLINE_QUEUE_STORAGE_KEY);
       } else {
         localStorage.setItem(OFFLINE_QUEUE_STORAGE_KEY, JSON.stringify(queue));
+      }
+    } catch {
+      // Ignore storage quota errors
+    }
+  }
+
+  private pruneInvalidSelectedWorkoutId(
+    activeWorkouts: readonly WorkoutWithExercises[]
+  ): void {
+    const chosenId = this.selectedWorkoutId();
+    if (
+      chosenId !== null &&
+      activeWorkouts.length > 0 &&
+      !activeWorkouts.some((w) => w.id === chosenId)
+    ) {
+      this.clearSelectedWorkoutId();
+    }
+  }
+
+  private readSelectedWorkoutId(): string | null {
+    if (typeof localStorage === 'undefined') {
+      return null;
+    }
+    try {
+      const value = localStorage.getItem(SELECTED_WORKOUT_STORAGE_KEY);
+      return value && value.trim() ? value.trim() : null;
+    } catch {
+      return null;
+    }
+  }
+
+  private writeSelectedWorkoutId(workoutId: string | null): void {
+    if (typeof localStorage === 'undefined') {
+      return;
+    }
+    try {
+      if (workoutId) {
+        localStorage.setItem(SELECTED_WORKOUT_STORAGE_KEY, workoutId);
+      } else {
+        localStorage.removeItem(SELECTED_WORKOUT_STORAGE_KEY);
       }
     } catch {
       // Ignore storage quota errors

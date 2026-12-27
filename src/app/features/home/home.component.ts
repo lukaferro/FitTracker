@@ -36,6 +36,7 @@ import {
 
 const WEEKLY_SESSION_TARGET = 3;
 const GHOST_SESSION_THRESHOLD_MS = 4 * 60 * 60 * 1000;
+const COACH_BANNER_DISMISSED_KEY = 'fittracker_coach_day_dismissed_v1';
 
 @Component({
   selector: 'app-home',
@@ -375,14 +376,14 @@ const GHOST_SESSION_THRESHOLD_MS = 4 * 60 * 60 * 1000;
                 </button>
                 <button
                   type="button"
-                  (click)="showSplitSwitcher.set(true); coachSuggestionDismissed.set(true)"
+                  (click)="showSplitSwitcher.set(true); dismissCoachSuggestion()"
                   class="spring-interact min-h-11 rounded-sm border border-outline-variant bg-surface-container-low px-3 font-mono text-[11px] font-bold text-on-surface uppercase hover:border-primary"
                 >
                   {{ i18n.t('home.coachChooseOther') }}
                 </button>
                 <button
                   type="button"
-                  (click)="coachSuggestionDismissed.set(true)"
+                  (click)="dismissCoachSuggestion()"
                   class="spring-interact min-h-11 rounded-sm border border-outline-variant/70 bg-surface-container-low px-3 font-mono text-[11px] font-semibold text-on-surface-variant uppercase"
                 >
                   {{ i18n.t('home.coachDismiss') }}
@@ -851,9 +852,12 @@ export class HomeComponent implements OnInit {
       !this.variantMigrationDismissed() &&
       this.legacyVariantCandidates().length > 0
   );
-  protected readonly selectedWorkoutId = signal<string | null>(null);
+  protected readonly selectedWorkoutId = this.workoutService.selectedWorkoutId;
   protected readonly showSplitSwitcher = signal(false);
-  protected readonly coachSuggestionDismissed = signal(false);
+  protected readonly coachSuggestionDismissed = signal(
+    typeof sessionStorage !== 'undefined' &&
+      sessionStorage.getItem(COACH_BANNER_DISMISSED_KEY) === '1'
+  );
   protected readonly previewWorkout = signal<WorkoutWithExercises | null>(null);
   protected readonly ghostActionBusy = signal(false);
 
@@ -862,7 +866,7 @@ export class HomeComponent implements OnInit {
   );
 
   protected readonly showCoachDayBanner = computed(() => {
-    if (this.coachSuggestionDismissed()) {
+    if (this.coachSuggestionDismissed() || this.selectedWorkoutId() !== null) {
       return false;
     }
     const rec = this.todayRecommendation();
@@ -927,21 +931,7 @@ export class HomeComponent implements OnInit {
       return all.find((w) => w.id === recId) ?? all[0];
     });
 
-  protected readonly activeHeroWorkout =
-    computed<WorkoutWithExercises | null>(() => {
-      const all = this.workoutService.workouts();
-      if (all.length === 0) {
-        return null;
-      }
-      const chosenId = this.selectedWorkoutId();
-      if (chosenId) {
-        const chosen = all.find((w) => w.id === chosenId);
-        if (chosen) {
-          return chosen;
-        }
-      }
-      return this.recommendedWorkout();
-    });
+  protected readonly activeHeroWorkout = this.workoutService.activeHeroWorkout;
 
   protected readonly otherWorkouts = computed<WorkoutWithExercises[]>(() => {
     const hero = this.activeHeroWorkout();
@@ -1019,21 +1009,32 @@ export class HomeComponent implements OnInit {
   }
 
   protected selectSplit(workoutId: string): void {
-    this.selectedWorkoutId.set(workoutId);
+    this.workoutService.setSelectedWorkoutId(workoutId);
     this.showSplitSwitcher.set(false);
+  }
+
+  protected dismissCoachSuggestion(): void {
+    this.coachSuggestionDismissed.set(true);
+    if (typeof sessionStorage !== 'undefined') {
+      try {
+        sessionStorage.setItem(COACH_BANNER_DISMISSED_KEY, '1');
+      } catch {
+        // Ignore storage errors
+      }
+    }
   }
 
   protected acceptCoachRecommendation(
     workoutId: string,
     splitType: string
   ): void {
-    this.selectedWorkoutId.set(workoutId);
-    this.coachSuggestionDismissed.set(true);
+    this.workoutService.setSelectedWorkoutId(workoutId);
+    this.dismissCoachSuggestion();
     void this.userPreferences.recordSplitChoice(splitType);
   }
 
   protected resetSplitSelection(): void {
-    this.selectedWorkoutId.set(null);
+    this.workoutService.clearSelectedWorkoutId();
     this.showSplitSwitcher.set(false);
   }
 
