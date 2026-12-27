@@ -690,6 +690,23 @@ import { computePlayerRpgProfile } from '../shared/rpg-stats.util';
                         </button>
                       }
                     </div>
+                    <div class="flex items-center justify-between gap-2 font-mono text-[10px]">
+                      <span [class]="perm.promotedNotificationsGranted !== false ? 'text-tertiary' : 'text-secondary'">
+                        ● {{ i18n.t('stats.permLiveUpdates') }}: {{ perm.promotedNotificationsGranted !== false ? 'OK' : 'NO' }}
+                      </span>
+                      @if (perm.promotedNotificationsGranted === false) {
+                        <button
+                          type="button"
+                          (click)="openPromotedNotificationSettings()"
+                          class="rounded-sm border border-secondary/50 px-2 py-0.5 font-bold text-secondary uppercase"
+                        >
+                          {{ i18n.t('stats.permFix') }}
+                        </button>
+                      }
+                    </div>
+                    <p class="mt-0.5 font-body text-[10px] leading-snug text-on-surface-variant">
+                      {{ i18n.t('stats.permLiveUpdatesHint') }}
+                    </p>
                   </div>
                 }
               </div>
@@ -1242,6 +1259,13 @@ export class StatsComponent implements OnInit {
 
   protected async openExactAlarmSettings(): Promise<void> {
     const status = await this.reminderService.openExactAlarmSettings();
+    if (status) {
+      this.permissionStatus.set(status);
+    }
+  }
+
+  protected async openPromotedNotificationSettings(): Promise<void> {
+    const status = await this.reminderService.openPromotedNotificationSettings();
     if (status) {
       this.permissionStatus.set(status);
     }

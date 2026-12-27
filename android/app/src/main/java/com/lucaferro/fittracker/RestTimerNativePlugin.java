@@ -175,6 +175,29 @@ public class RestTimerNativePlugin extends Plugin {
         call.resolve(buildPermissionResult());
     }
 
+    @PluginMethod
+    public void openPromotedNotificationSettings(PluginCall call) {
+        if (Build.VERSION.SDK_INT >= 36) {
+            try {
+                Intent intent = new Intent(Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS);
+                intent.putExtra(Settings.EXTRA_APP_PACKAGE, getContext().getPackageName());
+                startActivityForResult(call, intent, "afterStartupExactAlarmActivity");
+                return;
+            } catch (Exception ignored) {
+                // Fall back to app notification settings below
+            }
+        }
+        try {
+            Intent fallback = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS);
+            fallback.putExtra(Settings.EXTRA_APP_PACKAGE, getContext().getPackageName());
+            startActivityForResult(call, fallback, "afterStartupExactAlarmActivity");
+            return;
+        } catch (Exception ignored) {
+            // Fall through and resolve current status
+        }
+        call.resolve(buildPermissionResult());
+    }
+
     private boolean launchExactAlarmSettings(PluginCall call, String callbackName) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || canScheduleExactAlarms()) {
             return false;

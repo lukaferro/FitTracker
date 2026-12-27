@@ -90,6 +90,7 @@ export interface RestTimerNativePlugin {
   getPermissionStatus?(): Promise<NativePermissionStatus>;
   openExactAlarmSettings?(): Promise<NativePermissionStatus>;
   openFullScreenIntentSettings?(): Promise<NativePermissionStatus>;
+  openPromotedNotificationSettings?(): Promise<NativePermissionStatus>;
   requestPermissionsIfNeeded?(options?: { source?: string }): Promise<NativePermissionStatus>;
   addListener(
     eventName: 'restTimerStateChanged',

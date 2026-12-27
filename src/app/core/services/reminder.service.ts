@@ -178,6 +178,20 @@ export class ReminderService {
     }
   }
 
+  async openPromotedNotificationSettings(): Promise<NativePermissionStatus | null> {
+    if (
+      !this.nativeBridge.isNative() ||
+      typeof this.nativeBridge.plugin.openPromotedNotificationSettings !== 'function'
+    ) {
+      return null;
+    }
+    try {
+      return await this.nativeBridge.plugin.openPromotedNotificationSettings();
+    } catch {
+      return null;
+    }
+  }
+
   private computeConsecutiveSessionStreak(
     sessions: readonly CompletedSessionDetail[],
     now: Date

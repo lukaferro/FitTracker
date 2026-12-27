@@ -10,20 +10,21 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.Bundle;
-import android.os.Handler;
-import android.os.Looper;
 import android.os.PowerManager;
 import androidx.core.app.NotificationManagerCompat;
 import androidx.core.content.ContextCompat;
 import com.getcapacitor.JSObject;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.Locale;
 
 final class RestTimerController {
 
-    static final String CHANNEL_ONGOING = "fittracker_rest_timer_live_v3";
+    static final String CHANNEL_ONGOING = "fittracker_rest_timer_live_v4";
     static final String CHANNEL_FINISHED = "fittracker_rest_timer_alarm_v4";
     private static final String LEGACY_CHANNEL_ONGOING = "fittracker_rest_timer_ongoing";
     private static final String LEGACY_CHANNEL_ONGOING_V2 = "fittracker_rest_timer_ongoing_v2";
+    private static final String LEGACY_CHANNEL_ONGOING_V3 = "fittracker_rest_timer_live_v3";
     private static final String LEGACY_CHANNEL_FINISHED = "fittracker_rest_timer_finished";
     private static final String LEGACY_CHANNEL_FINISHED_V2 = "fittracker_rest_timer_finished_v2";
     private static final String LEGACY_CHANNEL_FINISHED_V3 = "fittracker_rest_timer_alarm_v3";
@@ -51,44 +52,7 @@ final class RestTimerController {
     private static final int REQ_OPEN_ONGOING = 2106;
     private static final int REQ_ALARM_SHOW = 2109;
 
-    private static final Handler progressHandler = new Handler(Looper.getMainLooper());
-    private static Runnable progressRunnable;
-
     private RestTimerController() {}
-
-    private static void stopProgressUpdates() {
-        if (progressRunnable != null) {
-            progressHandler.removeCallbacks(progressRunnable);
-            progressRunnable = null;
-        }
-    }
-
-    private static void scheduleNextProgressUpdate(Context context, long remMs) {
-        stopProgressUpdates();
-        final Context appContext = context.getApplicationContext();
-        long delayMs = remMs <= 12_000L ? 1000L : 2500L;
-        progressRunnable = () -> {
-            progressRunnable = null;
-            if (RestTimerNativePlugin.isInForeground()) {
-                return;
-            }
-            RestTimerStore.State current = RestTimerStore.loadNormalizedState(appContext);
-            if (!current.active || current.paused) {
-                return;
-            }
-            long currentRemMs = Math.max(0L, current.endsAt - System.currentTimeMillis());
-            if (currentRemMs <= 0L) {
-                return;
-            }
-            PowerManager pm = (PowerManager) appContext.getSystemService(Context.POWER_SERVICE);
-            if (pm == null || pm.isInteractive()) {
-                showOngoingNotification(appContext, current);
-            } else {
-                scheduleNextProgressUpdate(appContext, currentRemMs);
-            }
-        };
-        progressHandler.postDelayed(progressRunnable, delayMs);
-    }
 
     static RestTimerStore.State start(
         Context context,
@@ -147,6 +111,7 @@ final class RestTimerController {
         if (!RestTimerNativePlugin.isInForeground()) {
             showOngoingNotification(context, s);
         } else {
+            RestTimerLiveService.stop(context);
             cancelNotification(context, NOTIFICATION_ID_ONGOING);
         }
 
@@ -179,7 +144,6 @@ final class RestTimerController {
         }
 
         RestTimerStore.saveState(context, s);
-        stopProgressUpdates();
         cancelEndAlarm(context);
         if (!RestTimerNativePlugin.isInForeground()) {
             showOngoingNotification(context, s);
@@ -259,8 +223,8 @@ final class RestTimerController {
     }
 
     static RestTimerStore.State cancel(Context context, boolean emitEvent) {
-        stopProgressUpdates();
         cancelEndAlarm(context);
+        RestTimerLiveService.stop(context);
         cancelNotification(context, NOTIFICATION_ID_ONGOING);
         RestTimerAlarmService.stopAlarm(context);
         RestTimerStore.clearTimerState(context);
@@ -300,8 +264,8 @@ final class RestTimerController {
         s.completedAt = 0L;
         RestTimerStore.saveState(context, s);
 
-        stopProgressUpdates();
         cancelEndAlarm(context);
+        RestTimerLiveService.stop(context);
         cancelNotification(context, NOTIFICATION_ID_ONGOING);
         RestTimerAlarmService.stopAlarm(context);
 
@@ -314,7 +278,7 @@ final class RestTimerController {
      * Dismisses both ongoing Live Update timer and any ringing foreground alarm service immediately.
      */
     static void onAppForegrounded(Context context) {
-        stopProgressUpdates();
+        RestTimerLiveService.stop(context);
         cancelNotification(context, NOTIFICATION_ID_ONGOING);
         RestTimerAlarmService.stopAlarm(context);
     }
@@ -350,7 +314,7 @@ final class RestTimerController {
         s.remainingSeconds = 0;
         RestTimerStore.saveState(context, s);
 
-        stopProgressUpdates();
+        RestTimerLiveService.stop(context);
         cancelNotification(context, NOTIFICATION_ID_ONGOING);
 
         boolean foregroundInteractive = isAppForegroundAndInteractive(context);
@@ -394,6 +358,7 @@ final class RestTimerController {
 
         nm.deleteNotificationChannel(LEGACY_CHANNEL_ONGOING);
         nm.deleteNotificationChannel(LEGACY_CHANNEL_ONGOING_V2);
+        nm.deleteNotificationChannel(LEGACY_CHANNEL_ONGOING_V3);
         nm.deleteNotificationChannel(LEGACY_CHANNEL_FINISHED);
         nm.deleteNotificationChannel(LEGACY_CHANNEL_FINISHED_V2);
         nm.deleteNotificationChannel(LEGACY_CHANNEL_FINISHED_V3);
@@ -404,7 +369,7 @@ final class RestTimerController {
                 "Timer recupero attivo",
                 NotificationManager.IMPORTANCE_DEFAULT
             );
-            ongoing.setDescription("Notifica live di recupero con barra di avanzamento e comandi rapidi");
+            ongoing.setDescription("Notifica live di recupero con countdown in evidenza e comandi rapidi");
             ongoing.setSound(null, null);
             ongoing.enableVibration(false);
             ongoing.setShowBadge(false);
@@ -415,59 +380,59 @@ final class RestTimerController {
         RestTimerAlarmService.ensureSilentAlarmChannel(context);
     }
 
+    static Notification buildMinimalSilentNotification(Context context) {
+        ensureChannels(context);
+        return new Notification.Builder(context, CHANNEL_ONGOING)
+            .setSmallIcon(R.drawable.ic_stat_dumbbell)
+            .setContentTitle("FitTracker")
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setCategory(Notification.CATEGORY_STOPWATCH)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .build();
+    }
+
     /**
      * Native Samsung One UI Live Updates notification (Issue #6):
      * - NO RemoteViews (`setCustomContentView` / `setCustomBigContentView`)
+     * - NO `ProgressStyle` / `setProgress` (removes the detached empty track line)
      * - NO `setColorized(true)`
-     * - Uses `Notification.ProgressStyle` on API 36+ with `setRequestPromotedOngoing(true)`
-     * - System-managed chronometer countdown (`setWhen` + `setUsesChronometer` + `setChronometerCountDown`)
+     * - On API 37+: uses `Notification.MetricStyle` + `TimeDifference` for jumbo native countdown digits.
+     * - On API <= 36: places padded `MM:SS` in `contentTitle` / `BigTextStyle` + system chronometer for live pill/Now Bar.
      */
-    static void showOngoingNotification(Context context, RestTimerStore.State state) {
-        if (!canPostNotifications(context)) {
-            return;
-        }
-        if (!state.paused && state.endsAt <= System.currentTimeMillis()) {
-            onAlarmFired(context);
-            return;
-        }
+    static Notification buildOngoingNotification(Context context, RestTimerStore.State state) {
         ensureChannels(context);
-        NotificationManager nm = context.getSystemService(NotificationManager.class);
-        if (nm == null) {
-            return;
-        }
 
         String baseName =
             state.exerciseName != null && !state.exerciseName.trim().isEmpty()
                 ? state.exerciseName.trim()
                 : state.labelFallbackTitle;
-        String title =
+        String exerciseSubtitle =
             state.setInfo != null && !state.setInfo.trim().isEmpty()
                 ? baseName + " · " + state.setInfo.trim()
                 : baseName;
 
-        int totalMs = Math.max(1000, Math.max(1, state.totalSeconds) * 1000);
-        int remMs = state.paused
-            ? Math.max(0, state.remainingSeconds) * 1000
-            : (int) Math.max(0L, state.endsAt - System.currentTimeMillis());
-        int elapsedMs = Math.max(0, Math.min(totalMs, totalMs - remMs));
+        long remMs = state.paused
+            ? Math.max(0L, state.remainingSeconds * 1000L)
+            : Math.max(0L, state.endsAt - System.currentTimeMillis());
+        int remSecs = state.paused
+            ? Math.max(0, state.remainingSeconds)
+            : (int) Math.max(0L, (remMs + 999L) / 1000L);
 
-        int accentColor = (state.paused || remMs <= 10_000) ? 0xFFF59E0B : 0xFF22D3EE;
-        String contentText = !state.paused
-            ? state.labelRunningSubtitle
-            : state.labelPausedPrefix + " · " + formatMinutesSeconds(state.remainingSeconds);
+        String formattedCountdown = formatMinutesSecondsPadded(remSecs);
+        String shortChipTime = formatMinutesSeconds(remSecs);
+        int accentColor = (state.paused || remMs <= 5_000L) ? 0xFFF59E0B : 0xFF22D3EE;
 
         Notification.Builder builder = new Notification.Builder(context, CHANNEL_ONGOING)
             .setSmallIcon(R.drawable.ic_stat_dumbbell)
             .setColor(accentColor)
-            .setContentTitle(title)
-            .setContentText(contentText)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
-            .setCategory(Notification.CATEGORY_PROGRESS)
+            .setCategory(Notification.CATEGORY_STOPWATCH)
             .setContentIntent(buildOpenWorkoutPendingIntent(context, state));
 
-        if (!state.paused) {
+        if (!state.paused && state.endsAt > 0L) {
             builder
                 .setWhen(state.endsAt)
                 .setShowWhen(true)
@@ -486,22 +451,52 @@ final class RestTimerController {
             builder.addExtras(extras);
 
             if (state.paused) {
-                builder.setShortCriticalText(formatMinutesSeconds(state.remainingSeconds));
+                builder.setShortCriticalText(shortChipTime);
             }
+        }
 
-            Notification.ProgressStyle progressStyle = new Notification.ProgressStyle()
-                .setStyledByProgress(false)
-                .addProgressSegment(
-                    new Notification.ProgressStyle.Segment(totalMs).setColor(accentColor)
+        if (Build.VERSION.SDK_INT >= 37) {
+            builder.setContentTitle(exerciseSubtitle);
+            builder.setContentText(!state.paused ? state.labelRunningSubtitle : state.labelPausedPrefix);
+
+            Notification.Metric.TimeDifference timerMetric = !state.paused && state.endsAt > 0L
+                ? Notification.Metric.TimeDifference.forTimer(
+                    Instant.ofEpochMilli(state.endsAt),
+                    Notification.Metric.TimeDifference.FORMAT_CHRONOMETER
                 )
-                .setProgress(elapsedMs)
-                .setProgressIndeterminate(false);
-            builder.setStyle(progressStyle);
+                : Notification.Metric.TimeDifference.forPausedTimer(
+                    Duration.ofSeconds(remSecs),
+                    Notification.Metric.TimeDifference.FORMAT_CHRONOMETER
+                );
+
+            String metricLabel = truncateLabel(
+                !state.paused ? state.labelFallbackTitle : state.labelPausedPrefix,
+                10
+            );
+            Notification.MetricStyle metricStyle = new Notification.MetricStyle()
+                .addMetric(new Notification.Metric(timerMetric, metricLabel))
+                .setCriticalMetric(0);
+            builder.setStyle(metricStyle);
         } else {
-            int totalSecs = Math.max(1, state.totalSeconds);
-            int remSecs = (int) Math.max(0, Math.round(remMs / 1000.0));
-            int elapsedSecs = Math.max(0, Math.min(totalSecs, totalSecs - remSecs));
-            builder.setProgress(totalSecs, elapsedSecs, false);
+            String heroTitle = !state.paused
+                ? formattedCountdown
+                : formattedCountdown + " · " + state.labelPausedPrefix;
+            builder.setContentTitle(heroTitle);
+            builder.setContentText(exerciseSubtitle);
+            builder.setStyle(
+                new Notification.BigTextStyle()
+                    .setBigContentTitle(heroTitle)
+                    .bigText(exerciseSubtitle)
+            );
+
+            if (Build.VERSION.SDK_INT < 36) {
+                Bundle samsungExtras = new Bundle();
+                samsungExtras.putInt("android.ongoingActivityNoti.style", 1);
+                samsungExtras.putString("android.ongoingActivityNoti.primaryInfo", heroTitle);
+                samsungExtras.putString("android.ongoingActivityNoti.secondaryInfo", exerciseSubtitle);
+                samsungExtras.putString("android.ongoingActivityNoti.chipExpandedText", shortChipTime);
+                builder.addExtras(samsungExtras);
+            }
         }
 
         // Native quick actions: Pause/Resume, +15s, Skip
@@ -537,16 +532,29 @@ final class RestTimerController {
             ).build()
         );
 
-        try {
-            nm.notify(NOTIFICATION_ID_ONGOING, builder.build());
-        } catch (SecurityException ignored) {
-            // Permission may have been revoked in system settings
-        }
+        return builder.build();
+    }
 
-        if (!state.paused && !RestTimerNativePlugin.isInForeground() && remMs > 0) {
-            scheduleNextProgressUpdate(context, remMs);
-        } else {
-            stopProgressUpdates();
+    static void showOngoingNotification(Context context, RestTimerStore.State state) {
+        if (!canPostNotifications(context)) {
+            return;
+        }
+        if (!state.paused && state.endsAt <= System.currentTimeMillis()) {
+            onAlarmFired(context);
+            return;
+        }
+        ensureChannels(context);
+
+        if (!RestTimerLiveService.startOrUpdate(context)) {
+            NotificationManager nm = context.getSystemService(NotificationManager.class);
+            if (nm == null) {
+                return;
+            }
+            try {
+                nm.notify(NOTIFICATION_ID_ONGOING, buildOngoingNotification(context, state));
+            } catch (SecurityException ignored) {
+                // Permission may have been revoked in system settings
+            }
         }
     }
 
@@ -692,6 +700,21 @@ final class RestTimerController {
         int mins = clamped / 60;
         int secs = clamped % 60;
         return String.format(Locale.US, "%d:%02d", mins, secs);
+    }
+
+    private static String formatMinutesSecondsPadded(int totalSeconds) {
+        int clamped = Math.max(0, totalSeconds);
+        int mins = clamped / 60;
+        int secs = clamped % 60;
+        return String.format(Locale.US, "%02d:%02d", mins, secs);
+    }
+
+    private static String truncateLabel(String value, int maxLen) {
+        if (value == null) {
+            return "";
+        }
+        String trimmed = value.trim();
+        return trimmed.length() <= maxLen ? trimmed : trimmed.substring(0, maxLen);
     }
 
     private static String nonEmpty(String candidate, String fallback) {
