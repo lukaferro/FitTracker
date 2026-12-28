@@ -6,3 +6,4 @@ export * from './set-restoration.util';
 export * from './coach-context.model';
 export * from './coach-intelligence.util';
 export * from './reminders.model';
+export * from './exercise-catalog.model';

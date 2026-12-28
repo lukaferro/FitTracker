@@ -2,10 +2,12 @@ import { inject, Injectable } from '@angular/core';
 import * as XLSX from 'xlsx';
 import {
   getExerciseVariants,
+  mapCatalogToFitTrackerMuscleGroup,
   parseExerciseVariants,
   SplitType,
   Workout,
 } from '../../core/models';
+import { ExerciseCatalogService } from '../../core/services/exercise-catalog.service';
 import { SupabaseService } from '../../core/services/supabase.service';
 import { EXERCISE_VARIANTS_CACHE_KEY } from '../../core/services/workout.service';
 
@@ -18,6 +20,7 @@ export interface ImportedExerciseDraft {
   rest_seconds: number;
   notes: string;
   variants: string[];
+  catalogExerciseId?: string | null;
 }
 
 export interface ImportedWorkoutDraft {
@@ -62,6 +65,7 @@ interface AiParsedWorkout {
 })
 export class PlanImportService {
   private readonly supabase = inject(SupabaseService).client;
+  private readonly catalogService = inject(ExerciseCatalogService);
 
   createEmptyExercise(index = 1): ImportedExerciseDraft {
     return {
@@ -78,6 +82,7 @@ export class PlanImportService {
 
   async parseUploadedFile(file: File): Promise<ParseFileResult> {
     const lowerName = file.name.toLowerCase();
+    await this.catalogService.ensureLoaded().catch(() => []);
 
     if (file.type.startsWith('image/')) {
       const previewImageUrl = URL.createObjectURL(file);
@@ -190,6 +195,7 @@ export class PlanImportService {
     rawText: string,
     fileName?: string
   ): Promise<{ drafts: ImportedWorkoutDraft[]; usedAi: boolean; infoMessage: string }> {
+    await this.catalogService.ensureLoaded().catch(() => []);
     const trimmed = rawText.trim();
     if (!trimmed) {
       const fallback = this.ensureNonEmptyDrafts([
@@ -390,7 +396,7 @@ export class PlanImportService {
       }
     }
 
-    return {
+    return this.enrichDraftWithCatalog({
       name: inferredTitle || baseTitle,
       description: fileName
         ? `Importata da ${fileName}`
@@ -399,6 +405,33 @@ export class PlanImportService {
         `${inferredTitle} ${fileName ?? ''} ${rawText.slice(0, 120)}`
       ),
       exercises,
+    });
+  }
+
+  private enrichDraftWithCatalog(draft: ImportedWorkoutDraft): ImportedWorkoutDraft {
+    if (!this.catalogService.isLoaded()) {
+      return draft;
+    }
+    return {
+      ...draft,
+      exercises: draft.exercises.map((ex) => {
+        if (!ex.name.trim()) {
+          return ex;
+        }
+        const match = this.catalogService.matchByName(ex.name);
+        if (!match) {
+          return ex;
+        }
+        const upgradedGroup =
+          !ex.muscle_group || ex.muscle_group === 'Generale'
+            ? mapCatalogToFitTrackerMuscleGroup(match.exercise)
+            : ex.muscle_group;
+        return {
+          ...ex,
+          catalogExerciseId: match.exercise.id,
+          muscle_group: upgradedGroup,
+        };
+      }),
     };
   }
 
@@ -1089,19 +1122,21 @@ export class PlanImportService {
           : `Scheda ${drafts.length + 1}`;
       const categoryHint = typeof item.category === 'string' ? item.category : '';
 
-      drafts.push({
-        localId: this.createDraftId(i),
-        name: title,
-        description: fileName
-          ? `Importata da ${fileName}`
-          : 'Importata con AI Tactical Parser',
-        split_type: this.inferSplitType(`${categoryHint} ${title}`),
-        suggestedCategoryLabel: this.detectCustomCategoryLabel(
-          title,
-          categoryHint
-        ),
-        exercises,
-      });
+      drafts.push(
+        this.enrichDraftWithCatalog({
+          localId: this.createDraftId(i),
+          name: title,
+          description: fileName
+            ? `Importata da ${fileName}`
+            : 'Importata con AI Tactical Parser',
+          split_type: this.inferSplitType(`${categoryHint} ${title}`),
+          suggestedCategoryLabel: this.detectCustomCategoryLabel(
+            title,
+            categoryHint
+          ),
+          exercises,
+        })
+      );
     }
 
     return drafts;

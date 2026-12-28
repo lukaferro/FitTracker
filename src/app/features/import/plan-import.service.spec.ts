@@ -2,6 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { beforeEach, describe, expect, it } from 'vitest';
 import * as XLSX from 'xlsx';
 import { SupabaseService } from '../../core/services/supabase.service';
+import { ExerciseCatalogService } from '../../core/services/exercise-catalog.service';
 import { PlanImportService } from './plan-import.service';
 
 describe('PlanImportService', () => {
@@ -264,5 +265,44 @@ describe('PlanImportService', () => {
       'Pull-down',
       'Pulley alto',
     ]);
+  });
+
+  it('auto-links exercises to the catalog and upgrades Generale muscle groups when loaded (#19)', () => {
+    const catalogService = TestBed.inject(ExerciseCatalogService);
+    catalogService.setCatalogForTesting([
+      {
+        id: '0197',
+        n: 'cable lat pulldown',
+        c: 'back',
+        e: 'cable',
+        t: 'lats',
+        s: ['biceps'],
+        m: '0197.gif',
+        i: '0197.jpg',
+        it: ['Tira la barra verso il petto.'],
+        en: ['Pull the bar down.'],
+      },
+      {
+        id: '0025',
+        n: 'barbell bench press',
+        c: 'chest',
+        e: 'barbell',
+        t: 'pectorals',
+        s: ['triceps'],
+        m: '0025.gif',
+        i: '0025.jpg',
+        it: ['Spingi il bilanciere.'],
+        en: ['Press the barbell.'],
+      },
+    ]);
+
+    const res = service.parseTextOrCsv(
+      ['Upper Test', 'Lat pulldown 4x10', 'Bench press 4x8'].join('\n')
+    );
+
+    expect(res.exercises[0].catalogExerciseId).toBe('0197');
+    expect(res.exercises[0].muscle_group).toBe('Dorso');
+    expect(res.exercises[1].catalogExerciseId).toBe('0025');
+    expect(res.exercises[1].muscle_group).toBe('Petto');
   });
 });

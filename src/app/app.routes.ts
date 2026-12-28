@@ -45,6 +45,14 @@ export const routes: Routes = [
       ),
   },
   {
+    path: 'exercises',
+    canActivate: [authGuard],
+    loadComponent: () =>
+      import('./features/exercises/exercise-catalog.component').then(
+        (m) => m.ExerciseCatalogComponent
+      ),
+  },
+  {
     path: '**',
     redirectTo: '',
   },

@@ -9,12 +9,16 @@ import {
 } from '@angular/core';
 import {
   CATEGORY_COLOR_PALETTE,
+  type CompactCatalogExercise,
+  formatCatalogExerciseTitle,
   getExerciseVariants,
   parseExerciseVariants,
   SplitType,
   Workout,
 } from '../../core/models';
+import { ExerciseCatalogService } from '../../core/services/exercise-catalog.service';
 import { UserPreferencesService } from '../../core/services/user-preferences.service';
+import { ExerciseGuideModalComponent } from '../shared/exercise-guide-modal.component';
 import { I18nService } from '../shared/i18n.service';
 import {
   ImportedExerciseDraft,
@@ -29,6 +33,7 @@ interface SelectableWorkoutDraft extends ImportedWorkoutDraft {
 
 @Component({
   selector: 'app-smart-import-modal',
+  imports: [ExerciseGuideModalComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div
@@ -446,6 +451,19 @@ interface SelectableWorkoutDraft extends ImportedWorkoutDraft {
                     }
                   </div>
 
+                  @if (resolveCatalogMatch(ex); as catMatch) {
+                    <button
+                      type="button"
+                      (click)="previewGuideExercise.set(catMatch)"
+                      class="mt-1.5 inline-flex items-center gap-1 rounded-xs border border-tertiary/40 bg-tertiary-container/25 px-2 py-0.5 font-mono text-[10px] font-semibold text-tertiary hover:border-tertiary"
+                    >
+                      <span class="material-symbols-outlined text-[13px]" aria-hidden="true">
+                        menu_book
+                      </span>
+                      <span>{{ i18n.t('import.catalogMatched') }}: {{ formatCatalogTitle(catMatch.n) }}</span>
+                    </button>
+                  }
+
                   <div class="mt-2 grid grid-cols-4 gap-1.5">
                     <input
                       type="text"
@@ -574,16 +592,26 @@ interface SelectableWorkoutDraft extends ImportedWorkoutDraft {
         </div>
       </div>
     </div>
+
+    @if (previewGuideExercise(); as guideEx) {
+      <app-exercise-guide-modal
+        [exercise]="guideEx"
+        (closed)="previewGuideExercise.set(null)"
+      />
+    }
   `,
 })
 export class SmartImportModalComponent {
   private readonly importService = inject(PlanImportService);
+  private readonly catalogService = inject(ExerciseCatalogService);
   private readonly destroyRef = inject(DestroyRef);
   protected readonly userPreferences = inject(UserPreferencesService);
   protected readonly i18n = inject(I18nService);
 
   readonly closed = output<void>();
   readonly imported = output<Workout>();
+
+  protected readonly previewGuideExercise = signal<CompactCatalogExercise | null>(null);
 
   protected readonly showPasteArea = signal(false);
   protected readonly pasteText = signal('');
@@ -632,6 +660,7 @@ export class SmartImportModalComponent {
   constructor() {
     this.destroyRef.onDestroy(() => this.revokePreviewUrl());
     void this.userPreferences.loadPreferences();
+    void this.catalogService.ensureLoaded();
   }
 
   protected closeModal(): void {
@@ -678,6 +707,27 @@ export class SmartImportModalComponent {
 
   protected onPasteInput(event: Event): void {
     this.pasteText.set((event.target as HTMLTextAreaElement).value);
+  }
+
+  protected resolveCatalogMatch(
+    ex: ImportedExerciseDraft
+  ): CompactCatalogExercise | null {
+    if (!this.catalogService.isLoaded()) {
+      return null;
+    }
+    if (ex.catalogExerciseId) {
+      const byId = this.catalogService.getById(ex.catalogExerciseId);
+      if (byId) {
+        return byId;
+      }
+    }
+    return ex.name.trim()
+      ? this.catalogService.matchByName(ex.name)?.exercise ?? null
+      : null;
+  }
+
+  protected formatCatalogTitle(name: string): string {
+    return formatCatalogExerciseTitle(name);
   }
 
   protected async parsePastedText(): Promise<void> {

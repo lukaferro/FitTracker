@@ -13,13 +13,17 @@ import {
 import {
   ActiveSetRow,
   CapturedRestInfo,
+  CompactCatalogExercise,
   Exercise,
   ExerciseHistorySummary,
+  formatCatalogExerciseTitle,
   formatRestTime,
   normalizeVariantName,
   parseExerciseVariants,
   SetRestorationMeta,
 } from '../../core/models';
+import { ExerciseCatalogService } from '../../core/services/exercise-catalog.service';
+import { ExerciseGuideModalComponent } from '../shared/exercise-guide-modal.component';
 import { I18nService } from '../shared/i18n.service';
 
 export interface SetFieldChangeEvent {
@@ -41,6 +45,7 @@ export interface LegacyVariantMigrationEvent {
 
 @Component({
   selector: 'app-exercise-card',
+  imports: [ExerciseGuideModalComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <article
@@ -141,6 +146,20 @@ export interface LegacyVariantMigrationEvent {
               class="spring-interact inline-flex min-h-10 items-center gap-1 rounded-sm border border-dashed border-primary/50 bg-surface-container-low/70 px-2.5 font-mono text-[10px] font-semibold text-primary uppercase hover:border-primary"
             >
               <span>{{ i18n.t('workout.addVariant') }}</span>
+            </button>
+          }
+
+          @if (matchedCatalogEntry()) {
+            <button
+              type="button"
+              data-testid="exercise-guide-btn"
+              (click)="guideModalOpen.set(true)"
+              class="spring-interact inline-flex min-h-10 items-center gap-1 rounded-sm border border-tertiary/50 bg-tertiary-container/30 px-2.5 font-mono text-[10px] font-semibold text-tertiary uppercase hover:border-tertiary"
+            >
+              <span class="material-symbols-outlined text-[15px]" aria-hidden="true">
+                menu_book
+              </span>
+              <span>{{ i18n.t('workout.guideBtn') }}</span>
             </button>
           }
 
@@ -349,6 +368,22 @@ export interface LegacyVariantMigrationEvent {
               [placeholder]="i18n.t('workout.variantPlaceholder')"
               class="min-h-11 w-full rounded-sm border border-outline-variant bg-surface-container px-2.5 font-body text-[13px] text-on-surface placeholder-outline outline-none focus:border-primary"
             />
+            @if (suggestedCatalogVariants().length > 0) {
+              <div class="flex flex-wrap items-center gap-1">
+                <span class="font-mono text-[9px] font-semibold text-on-surface-variant uppercase">
+                  {{ i18n.t('workout.suggestedVariants') }}:
+                </span>
+                @for (sug of suggestedCatalogVariants(); track sug.id) {
+                  <button
+                    type="button"
+                    (click)="adHocVariantInput.set(formatCatalogTitle(sug.n))"
+                    class="rounded-xs border border-secondary/40 bg-secondary-container/25 px-1.5 py-0.5 font-body text-[10px] text-secondary hover:border-secondary"
+                  >
+                    {{ formatCatalogTitle(sug.n) }}
+                  </button>
+                }
+              </div>
+            }
             <div class="flex flex-wrap items-center justify-between gap-2">
               <label class="flex cursor-pointer items-center gap-2 font-body text-[12px] text-on-surface-variant">
                 <input
@@ -699,10 +734,20 @@ export interface LegacyVariantMigrationEvent {
         }
       </div>
     </article>
+
+    @if (guideModalOpen() && matchedCatalogEntry(); as entry) {
+      <app-exercise-guide-modal
+        [exercise]="entry"
+        [canPickVariant]="true"
+        (closed)="guideModalOpen.set(false)"
+        (variantPicked)="onCatalogVariantPicked($event)"
+      />
+    }
   `,
 })
 export class ExerciseCardComponent {
   protected readonly i18n = inject(I18nService);
+  private readonly catalogService = inject(ExerciseCatalogService);
   private readonly destroyRef = inject(DestroyRef);
   private readonly elementRef = inject(ElementRef<HTMLElement>);
 
@@ -744,6 +789,23 @@ export class ExerciseCardComponent {
   protected readonly inlinePrimaryName = signal('');
   protected readonly inlineVariants = signal<string[]>([]);
   protected readonly isCelebrating = signal(false);
+  protected readonly guideModalOpen = signal(false);
+
+  protected readonly matchedCatalogEntry = computed<CompactCatalogExercise | null>(() => {
+    if (!this.catalogService.isLoaded()) {
+      return null;
+    }
+    return (
+      this.catalogService.matchByName(this.activeDisplayName())?.exercise ??
+      this.catalogService.matchByName(this.exercise().name)?.exercise ??
+      null
+    );
+  });
+
+  protected readonly suggestedCatalogVariants = computed<CompactCatalogExercise[]>(() => {
+    const match = this.matchedCatalogEntry();
+    return match ? this.catalogService.suggestVariantsFor(match, 4) : [];
+  });
 
   protected readonly legacyParsedVariants = computed(() =>
     parseExerciseVariants(this.exercise().name)
@@ -1025,5 +1087,16 @@ export class ExerciseCardComponent {
     const mins = Math.floor(clamped / 60);
     const rem = clamped % 60;
     return `${String(mins).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+  }
+
+  protected formatCatalogTitle(name: string): string {
+    return formatCatalogExerciseTitle(name);
+  }
+
+  protected onCatalogVariantPicked(picked: CompactCatalogExercise): void {
+    this.guideModalOpen.set(false);
+    this.adHocVariantInput.set(formatCatalogExerciseTitle(picked.n));
+    this.saveAdHocToPlan.set(true);
+    this.showAdHocVariantForm.set(true);
   }
 }

@@ -26,6 +26,7 @@ import {
   WorkoutWithExercises,
 } from '../../core/models';
 import { AiCoachService } from '../../core/services/ai-coach.service';
+import { ExerciseCatalogService } from '../../core/services/exercise-catalog.service';
 import { ReminderService } from '../../core/services/reminder.service';
 import { TimerService } from '../../core/services/timer.service';
 import { UserPreferencesService } from '../../core/services/user-preferences.service';
@@ -456,6 +457,7 @@ export class ActiveWorkoutComponent implements OnInit {
   protected readonly userPreferences = inject(UserPreferencesService);
   protected readonly historyService = inject(HistoryService);
   protected readonly aiCoach = inject(AiCoachService);
+  private readonly catalogService = inject(ExerciseCatalogService);
   protected readonly i18n = inject(I18nService);
 
   private clockInterval: ReturnType<typeof setInterval> | null = null;
@@ -646,6 +648,7 @@ export class ActiveWorkoutComponent implements OnInit {
       this.flushAllPendingNoteSaves();
     });
     void this.userPreferences.loadPreferences();
+    void this.catalogService.ensureLoaded();
     if (this.historyService.sessions().length === 0) {
       void this.historyService.loadHistory();
     }

@@ -1020,7 +1020,35 @@ import { computePlayerRpgProfile } from '../shared/rpg-stats.util';
           }
         </article>
 
-        <!-- 5. Quick Access to Character & Gear + Scores -->
+        <!-- 5. Quick Access to Exercise Codex, Character & Gear + Scores -->
+        <a
+          routerLink="/exercises"
+          class="spring-interact flex min-h-14 w-full items-center justify-between gap-3 rounded-md border border-tertiary/50 bg-surface-container/80 p-3.5 hover:border-tertiary"
+        >
+          <div class="flex min-w-0 items-center gap-3">
+            <span
+              class="material-symbols-outlined shrink-0 text-[24px] text-tertiary"
+              aria-hidden="true"
+            >
+              menu_book
+            </span>
+            <div class="min-w-0">
+              <span class="block font-mono text-[11px] font-semibold text-tertiary uppercase">
+                {{ i18n.t('stats.codex') }}
+              </span>
+              <span class="block truncate font-body text-[12px] text-on-surface-variant">
+                {{ i18n.t('stats.codexSub') }}
+              </span>
+            </div>
+          </div>
+          <span
+            class="material-symbols-outlined shrink-0 text-[20px] text-tertiary"
+            aria-hidden="true"
+          >
+            chevron_right
+          </span>
+        </a>
+
         <div class="grid grid-cols-2 items-stretch gap-3">
           <a
             routerLink="/character"
