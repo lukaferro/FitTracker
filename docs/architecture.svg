@@ -1,0 +1,142 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 390" width="1200" height="390" role="img" aria-labelledby="arch-title arch-desc">
+  <title id="arch-title">FitTracker — Architettura e Flusso Dati Offline-First</title>
+  <desc id="arch-desc">Diagramma statico dell'architettura FitTracker tra app Angular/Capacitor, moduli locali offline/Codex/Android nativo e backend Supabase.</desc>
+
+  <defs>
+    <pattern id="arch-grid" width="24" height="24" patternUnits="userSpaceOnUse">
+      <path d="M 24 0 L 0 0 0 24" fill="none" stroke="#06B6D4" stroke-opacity="0.065" stroke-width="1"/>
+    </pattern>
+
+    <linearGradient id="arch-top-bar" x1="0" y1="0" x2="1200" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#06B6D4"/>
+      <stop offset="50%" stop-color="#F59E0B"/>
+      <stop offset="100%" stop-color="#EC4899"/>
+    </linearGradient>
+
+    <radialGradient id="arch-glow-left" cx="15%" cy="55%" r="32%">
+      <stop offset="0%" stop-color="#06B6D4" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#06B6D4" stop-opacity="0"/>
+    </radialGradient>
+
+    <radialGradient id="arch-glow-right" cx="85%" cy="55%" r="32%">
+      <stop offset="0%" stop-color="#10B981" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#10B981" stop-opacity="0"/>
+    </radialGradient>
+
+    <clipPath id="arch-clip">
+      <rect x="2" y="2" width="1196" height="386" rx="16"/>
+    </clipPath>
+
+    <marker id="arrow-cyan" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 9 5 L 0 9 z" fill="#06B6D4"/>
+    </marker>
+    <marker id="arrow-amber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 9 5 L 0 9 z" fill="#F59E0B"/>
+    </marker>
+    <marker id="arrow-emerald" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 9 5 L 0 9 z" fill="#10B981"/>
+    </marker>
+    <marker id="arrow-magenta" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 9 5 L 0 9 z" fill="#EC4899"/>
+    </marker>
+  </defs>
+
+  <!-- Card Background -->
+  <g clip-path="url(#arch-clip)">
+    <rect x="2" y="2" width="1196" height="386" rx="16" fill="#05070D"/>
+    <rect x="2" y="2" width="1196" height="386" fill="url(#arch-grid)"/>
+    <rect x="2" y="2" width="1196" height="386" fill="url(#arch-glow-left)"/>
+    <rect x="2" y="2" width="1196" height="386" fill="url(#arch-glow-right)"/>
+    <rect x="2" y="2" width="1196" height="3" fill="url(#arch-top-bar)"/>
+  </g>
+  <rect x="2" y="2" width="1196" height="386" rx="16" fill="none" stroke="#06B6D4" stroke-opacity="0.4" stroke-width="1.5"/>
+
+  <!-- Header Eyebrow -->
+  <circle cx="48" cy="40" r="4" fill="#10B981"/>
+  <text x="62" y="45" fill="#06B6D4" font-family="'JetBrains Mono', 'Consolas', 'Courier New', monospace" font-size="12" font-weight="700" letter-spacing="2.4">ARCHITETTURA &amp; FLUSSO DATI · OFFLINE-FIRST</text>
+
+  <!-- Column 1: FitTracker App -->
+  <g transform="translate(44, 78)">
+    <rect x="0" y="0" width="268" height="260" rx="12" fill="#0B0E17" stroke="#06B6D4" stroke-opacity="0.7" stroke-width="1.5"/>
+    <rect x="0" y="0" width="268" height="40" rx="12" fill="#083344" fill-opacity="0.7"/>
+    <rect x="0" y="28" width="268" height="12" fill="#083344" fill-opacity="0.7"/>
+    <text x="134" y="26" text-anchor="middle" fill="#67E8F9" font-family="'Segoe UI', system-ui, -apple-system, sans-serif" font-size="15" font-weight="800" letter-spacing="0.6">FitTracker App</text>
+    <text x="134" y="64" text-anchor="middle" fill="#A9ABB4" font-family="'JetBrains Mono', 'Consolas', 'Courier New', monospace" font-size="11">Angular 22 · Capacitor 9 · Tailwind</text>
+
+    <!-- 4 Mini Pills -->
+    <rect x="20" y="84" width="228" height="34" rx="7" fill="#111624" stroke="#2E3038" stroke-width="1"/>
+    <text x="134" y="106" text-anchor="middle" fill="#E1E2EC" font-family="'Segoe UI', system-ui, sans-serif" font-size="12.5" font-weight="600">Home &amp; Rotazione Schede</text>
+
+    <rect x="20" y="126" width="228" height="34" rx="7" fill="#111624" stroke="#2E3038" stroke-width="1"/>
+    <text x="134" y="148" text-anchor="middle" fill="#E1E2EC" font-family="'Segoe UI', system-ui, sans-serif" font-size="12.5" font-weight="600">Workout HUD &amp; Varianti</text>
+
+    <rect x="20" y="168" width="228" height="34" rx="7" fill="#111624" stroke="#2E3038" stroke-width="1"/>
+    <text x="134" y="190" text-anchor="middle" fill="#E1E2EC" font-family="'Segoe UI', system-ui, sans-serif" font-size="12.5" font-weight="600">Codex &amp; AI Tactical Coach</text>
+
+    <rect x="20" y="210" width="228" height="34" rx="7" fill="#111624" stroke="#2E3038" stroke-width="1"/>
+    <text x="134" y="232" text-anchor="middle" fill="#E1E2EC" font-family="'Segoe UI', system-ui, sans-serif" font-size="12.5" font-weight="600">Profilo RPG &amp; Storico</text>
+  </g>
+
+  <!-- Column 2: 3 Local / Device Modules -->
+  <!-- Card 1: Offline Queue -->
+  <g transform="translate(396, 78)">
+    <rect x="0" y="0" width="356" height="74" rx="10" fill="#111624" stroke="#F59E0B" stroke-opacity="0.7" stroke-width="1.5"/>
+    <rect x="0" y="0" width="6" height="74" rx="3" fill="#F59E0B"/>
+    <text x="24" y="30" fill="#FDE68A" font-family="'Segoe UI', system-ui, sans-serif" font-size="14.5" font-weight="700">Cache Locale &amp; Offline Queue</text>
+    <text x="24" y="53" fill="#A9ABB4" font-family="'JetBrains Mono', 'Consolas', 'Courier New', monospace" font-size="11">localStorage · salvataggio immediato · auto-sync</text>
+  </g>
+
+  <!-- Card 2: Codex Esercizi -->
+  <g transform="translate(396, 171)">
+    <rect x="0" y="0" width="356" height="74" rx="10" fill="#111624" stroke="#10B981" stroke-opacity="0.7" stroke-width="1.5"/>
+    <rect x="0" y="0" width="6" height="74" rx="3" fill="#10B981"/>
+    <text x="24" y="30" fill="#6FFBBE" font-family="'Segoe UI', system-ui, sans-serif" font-size="14.5" font-weight="700">Codex Esercizi &amp; GIF Cache</text>
+    <text x="24" y="53" fill="#A9ABB4" font-family="'JetBrains Mono', 'Consolas', 'Courier New', monospace" font-size="11">1.324 esercizi IT/EN · GIF 180×180 on-demand</text>
+  </g>
+
+  <!-- Card 3: Native Android Bridge -->
+  <g transform="translate(396, 264)">
+    <rect x="0" y="0" width="356" height="74" rx="10" fill="#111624" stroke="#EC4899" stroke-opacity="0.7" stroke-width="1.5"/>
+    <rect x="0" y="0" width="6" height="74" rx="3" fill="#EC4899"/>
+    <text x="24" y="30" fill="#FBCFE8" font-family="'Segoe UI', system-ui, sans-serif" font-size="14.5" font-weight="700">Bridge Nativo Android</text>
+    <text x="24" y="53" fill="#A9ABB4" font-family="'JetBrains Mono', 'Consolas', 'Courier New', monospace" font-size="11">AlarmClock · Notifiche · Promemoria · Updater</text>
+  </g>
+
+  <!-- Column 3: Supabase Cloud -->
+  <g transform="translate(844, 78)">
+    <rect x="0" y="0" width="312" height="260" rx="12" fill="#0B0E17" stroke="#3ECF8E" stroke-opacity="0.7" stroke-width="1.5"/>
+    <rect x="0" y="0" width="312" height="40" rx="12" fill="#003824" fill-opacity="0.8"/>
+    <rect x="0" y="28" width="312" height="12" fill="#003824" fill-opacity="0.8"/>
+    <text x="156" y="26" text-anchor="middle" fill="#6FFBBE" font-family="'Segoe UI', system-ui, -apple-system, sans-serif" font-size="15" font-weight="800" letter-spacing="0.6">Supabase Cloud</text>
+
+    <!-- Sub-box 1: Postgres DB -->
+    <rect x="18" y="56" width="276" height="54" rx="8" fill="#111624" stroke="#F59E0B" stroke-opacity="0.45" stroke-width="1"/>
+    <text x="32" y="79" fill="#E1E2EC" font-family="'Segoe UI', system-ui, sans-serif" font-size="13" font-weight="700">Postgres DB + RLS</text>
+    <text x="32" y="98" fill="#A9ABB4" font-family="'JetBrains Mono', 'Consolas', monospace" font-size="10.5">Solo ruolo authenticated</text>
+
+    <!-- Sub-box 2: Edge Function AI -->
+    <rect x="18" y="122" width="276" height="54" rx="8" fill="#111624" stroke="#06B6D4" stroke-opacity="0.45" stroke-width="1"/>
+    <text x="32" y="145" fill="#E1E2EC" font-family="'Segoe UI', system-ui, sans-serif" font-size="13" font-weight="700">Edge Function: ai-coach</text>
+    <text x="32" y="164" fill="#A9ABB4" font-family="'JetBrains Mono', 'Consolas', monospace" font-size="10.5">Gemini · Coach &amp; Smart Import</text>
+
+    <!-- Sub-box 3: Storage -->
+    <rect x="18" y="188" width="276" height="54" rx="8" fill="#111624" stroke="#EC4899" stroke-opacity="0.45" stroke-width="1"/>
+    <text x="32" y="211" fill="#E1E2EC" font-family="'Segoe UI', system-ui, sans-serif" font-size="13" font-weight="700">Storage: app-releases</text>
+    <text x="32" y="230" fill="#A9ABB4" font-family="'JetBrains Mono', 'Consolas', monospace" font-size="10.5">APK firmato + version.json</text>
+  </g>
+
+  <!-- Connectors: Left -> Center -->
+  <path d="M 312 115 L 392 115" fill="none" stroke="#F59E0B" stroke-width="2" marker-end="url(#arrow-amber)"/>
+  <path d="M 312 208 L 392 208" fill="none" stroke="#10B981" stroke-width="2" marker-end="url(#arrow-emerald)"/>
+  <path d="M 312 301 L 392 301" fill="none" stroke="#EC4899" stroke-width="2" marker-end="url(#arrow-magenta)"/>
+
+  <!-- Connectors: Center -> Right -->
+  <path d="M 754 115 L 840 160" fill="none" stroke="#F59E0B" stroke-width="2" stroke-dasharray="6 5" marker-start="url(#arrow-amber)" marker-end="url(#arrow-amber)"/>
+  <text x="798" y="114" text-anchor="middle" fill="#FDE68A" font-family="'JetBrains Mono', 'Consolas', monospace" font-size="9.5" font-weight="700">SYNC</text>
+
+  <path d="M 754 208 L 840 227" fill="none" stroke="#06B6D4" stroke-width="2" marker-end="url(#arrow-cyan)"/>
+  <text x="798" y="203" text-anchor="middle" fill="#67E8F9" font-family="'JetBrains Mono', 'Consolas', monospace" font-size="9.5" font-weight="700">AI</text>
+
+  <path d="M 754 301 L 840 293" fill="none" stroke="#EC4899" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#arrow-magenta)"/>
+  <text x="798" y="317" text-anchor="middle" fill="#FBCFE8" font-family="'JetBrains Mono', 'Consolas', monospace" font-size="9.5" font-weight="700">UPDATE</text>
+</svg>

@@ -6,12 +6,18 @@
 
 **App mobile Android e web per il tracciamento degli allenamenti in palestra**, costruita con **Angular 22**, **Capacitor 9** e **Supabase** in stile **Aegis Arcade HUD**.
 
+<!-- AUTO:STACK-BADGES:START -->
 [![Release](https://img.shields.io/github/v/release/lukaferro/FitTracker?style=for-the-badge&color=06B6D4&label=Release)](https://github.com/lukaferro/FitTracker/releases)
 [![Android Build](https://img.shields.io/github/actions/workflow/status/lukaferro/FitTracker/release-android.yml?style=for-the-badge&label=Android%20Build)](https://github.com/lukaferro/FitTracker/actions/workflows/release-android.yml)
 ![Angular](https://img.shields.io/badge/Angular-22-DD0031?style=for-the-badge&logo=angular&logoColor=white)
 ![Capacitor](https://img.shields.io/badge/Capacitor-9-119EFF?style=for-the-badge&logo=capacitor&logoColor=white)
 ![Supabase](https://img.shields.io/badge/Supabase-Postgres%20%2B%20AI-3ECF8E?style=for-the-badge&logo=supabase&logoColor=white)
 ![License](https://img.shields.io/badge/License-MIT-F59E0B?style=for-the-badge)
+<!-- AUTO:STACK-BADGES:END -->
+
+<!-- AUTO:LATEST-RELEASE:START -->
+<p><b>Ultima release:</b> <a href="https://github.com/lukaferro/FitTracker/releases/tag/v1.7.1"><code>v1.7.1</code></a> · <code>versionCode 10701</code> · 2026-12-29 · <a href="https://github.com/lukaferro/FitTracker/releases/tag/v1.7.1">Scarica APK</a></p>
+<!-- AUTO:LATEST-RELEASE:END -->
 
 <p>
   <a href="#-anteprima-dellapp"><b>📸 Anteprima</b></a> ·
@@ -35,7 +41,7 @@
       Rotazione continua multi-giorno (Upper / Lower / Full Body / Custom) con <b>scelta manuale persistente</b> in Home, selettore varianti compatto con salvataggio diretto su Supabase, rinomina/eliminazione inline, suggerimenti serie live e note per esercizio.
     </td>
     <td width="50%" valign="top">
-      <h3>📚 Codex da 1.324 Esercizi</h3>
+      <h3>📚 Codex da <!-- AUTO:CODEX-COUNT -->1.324<!-- /AUTO:CODEX-COUNT --> Esercizi</h3>
       Catalogo integrato ricercabile in <b>IT e EN</b> con filtri muscolo/attrezzo, istruzioni passo-passo in italiano, varianti intelligenti e <b>GIF animate 180×180</b> caricate on-demand con cache offline.
     </td>
   </tr>
@@ -95,7 +101,7 @@
 | :--- | :--- |
 | 📋 **Schede multi-giorno** | Rotazione continua senza reset settimanali e scelta manuale persistente dalla Home |
 | 🔀 **Varianti esercizi** | Menu a tendina compatto con salvataggio diretto su Supabase, aggiunta al volo, rinomina/eliminazione inline e storico separato |
-| 📚 **Codex 1.324 Esercizi** | Percorso `/exercises` con ricerca bilingue, filtri muscolo/attrezzo, varianti intelligenti e GIF on-demand con cache offline |
+| 📚 **Codex <!-- AUTO:CODEX-COUNT -->1.324<!-- /AUTO:CODEX-COUNT --> Esercizi** | Percorso `/exercises` con ricerca bilingue, filtri muscolo/attrezzo, varianti intelligenti e GIF on-demand con cache offline |
 | 📥 **Smart Import** | Importazione da PDF, Excel (`.xlsx`/`.xls`), CSV, TSV e testo con multi-scheda AI e auto-match sul Codex |
 | 💡 **Coach in-workout** | Suggerimento peso/rep live, note per esercizio, riordino reale e modale guida sopra l'header sticky (`z-[70]`) |
 | ⏱ **Rest Timer Android** | `setAlarmClock` a schermo spento, notifica con countdown centrale grande e overtime positivo (`+EXTRA` in `actual_rest_seconds`) |
@@ -114,21 +120,9 @@
 
 ## 🏗 Architettura & Flusso Dati
 
-```mermaid
-flowchart LR
-    UI["App Angular 22 + Tailwind (Capacitor 9)"]
-    Cache["Cache Locale & Offline Queue"]
-    Codex["Codex JSON (1.324 Esercizi) + GIF Cache"]
-    Native["Bridge Nativo Android (AlarmClock, Notifiche, Updater)"]
-    SB["Supabase (Postgres RLS, Edge Function AI, Storage APK)"]
-
-    UI --> Cache
-    UI --> Codex
-    UI --> Native
-    UI <--> SB
-    Cache -. "Sync automatico online" .-> SB
-    Native -. "Check version.json / APK" .-> SB
-```
+<p align="center">
+  <img src="docs/architecture.svg" alt="FitTracker — Architettura e flusso dati offline-first" width="100%" />
+</p>
 
 <details>
 <summary><b>📂 Struttura completa del repository</b></summary>
@@ -247,12 +241,14 @@ npm run build
 # Output in dist/FitTracker/
 ```
 
+<!-- AUTO:ANDROID-REQS:START -->
 | Requisito Android | Versione |
 | :--- | :--- |
-| `minSdkVersion` | 26 (Android 8.0) |
+| `minSdkVersion` | 26 |
 | `targetSdkVersion` | 37 |
 | `compileSdkVersion` | 37 |
 | Architetture | `arm64-v8a`, `armeabi-v7a` |
+<!-- AUTO:ANDROID-REQS:END -->
 
 </details>
 
@@ -265,8 +261,9 @@ npm run build
 - **CI/CD automatico**: ogni tag `v*` su GitHub esegue i test Vitest, compila l'app Angular + Capacitor, firma l'APK Android, pubblica su Supabase Storage e crea la GitHub Release.
 
 <details>
-<summary><b>📦 Comandi Build APK &amp; Auto-Update (<code>version.json</code> v1.7.1)</b></summary>
+<summary><b>📦 Comandi Build APK &amp; Auto-Update (<code>version.json</code>)</b></summary>
 
+<!-- AUTO:RELEASE-EXAMPLES:START -->
 ```bash
 # Build APK Debug
 npm run android:apk
@@ -288,9 +285,10 @@ npm run android:publish-release "Release v1.7.1"
   "versionCode": 10701,
   "apkUrl": "https://<PROJECT>.supabase.co/storage/v1/object/public/app-releases/app-release.apk",
   "changelog": "Release v1.7.1",
-  "publishedAt": "2026-12-29T23:00:00.000Z"
+  "publishedAt": "2026-12-29T00:00:00.000Z"
 }
 ```
+<!-- AUTO:RELEASE-EXAMPLES:END -->
 
 </details>
 
@@ -320,11 +318,16 @@ keytool -genkeypair -v -keystore fit-tracker-release.keystore \
 
 # Codifica in base64 per il secret GitHub
 base64 -w 0 fit-tracker-release.keystore
+```
 
-# Trigger release automatica
+Trigger release automatica (aggiorna anche `README.md` e `docs/architecture.svg` su `main`):
+
+<!-- AUTO:RELEASE-TAG-CMD:START -->
+```bash
 git tag -a v1.7.1 -m "Release v1.7.1"
 git push origin v1.7.1
 ```
+<!-- AUTO:RELEASE-TAG-CMD:END -->
 
 </details>
 
@@ -336,7 +339,8 @@ git push origin v1.7.1
 | :--- | :--- |
 | `npm start` | Dev server (`localhost:4200`) |
 | `npm run build` | Build produzione web |
-| `npm run catalog:build` | Rigenera `public/data/exercise-catalog.json` (1.324 esercizi) |
+| `npm run catalog:build` | Rigenera `public/data/exercise-catalog.json` (<!-- AUTO:CODEX-COUNT -->1.324<!-- /AUTO:CODEX-COUNT --> esercizi) |
+| `npm run readme:sync` | Aggiorna automaticamente badge, ultima release, SDK e `architecture.svg` |
 | `npm run android:sync` | Build web + `cap sync android` |
 | `npm run android:apk` | Build APK debug Android |
 | `npm run android:publish-release "msg"` | Upload APK + `version.json` su Supabase Storage |

@@ -10,7 +10,8 @@
     "android:sync": "npm run build && npx cap sync android",
     "android:apk": "npm run android:sync && cd android && .\\gradlew assembleDebug",
     "android:publish-release": "node scripts/publish-android-release.mjs",
-    "catalog:build": "node scripts/build-exercise-catalog.mjs"
+    "catalog:build": "node scripts/build-exercise-catalog.mjs",
+    "readme:sync": "node scripts/update-readme-release.mjs"
   },
   "private": true,
   "packageManager": "npm@12.0.2",
