@@ -231,7 +231,7 @@ interface SessionPersonalRecord {
       <!-- Stage Clear Celebratory Modal (Stitch stage_clear_modal) -->
       @if (showFinishModal()) {
         <div
-          class="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-md"
+          class="fixed inset-0 z-[60] flex items-center justify-center bg-black/80 px-4 pt-[calc(env(safe-area-inset-top)+1rem)] pb-[calc(env(safe-area-inset-bottom)+1rem)] backdrop-blur-md"
         >
           <article
             role="dialog"

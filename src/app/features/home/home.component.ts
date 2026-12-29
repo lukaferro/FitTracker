@@ -694,7 +694,7 @@ const COACH_BANNER_DISMISSED_KEY = 'fittracker_coach_day_dismissed_v1';
       @if (previewWorkout(); as preview) {
         @let previewCat = getCategoryMeta(preview.split_type);
         <div
-          class="fixed inset-0 z-50 flex items-end justify-center bg-black/80 p-3 backdrop-blur-md sm:items-center"
+          class="fixed inset-0 z-[60] flex items-end justify-center bg-black/80 px-3 pt-[calc(env(safe-area-inset-top)+0.75rem)] pb-[calc(env(safe-area-inset-bottom)+0.75rem)] backdrop-blur-md sm:items-center"
         >
           <article
             role="dialog"

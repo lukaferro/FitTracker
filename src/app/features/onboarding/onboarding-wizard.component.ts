@@ -32,7 +32,7 @@ const ONBOARDING_GEAR_PRESETS: ReadonlyArray<{ nameIt: string; nameEn: string; i
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div
-      class="arcade-grid-bg fixed inset-0 z-40 flex flex-col overflow-y-auto bg-surface/98 px-4 py-6 backdrop-blur-xl"
+      class="arcade-grid-bg fixed inset-0 z-[60] flex flex-col overflow-y-auto bg-surface/98 px-4 pt-[calc(env(safe-area-inset-top)+1.25rem)] pb-[calc(env(safe-area-inset-bottom)+1.5rem)] backdrop-blur-xl"
     >
       <div class="mx-auto flex w-full max-w-md flex-1 flex-col justify-between gap-6">
         <!-- Top Brand Header -->

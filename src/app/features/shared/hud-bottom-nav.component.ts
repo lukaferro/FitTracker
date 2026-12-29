@@ -9,7 +9,7 @@ import { I18nService } from './i18n.service';
   template: `
     <nav
       aria-label="Primary Navigation"
-      class="fixed bottom-0 left-1/2 z-30 w-full max-w-md -translate-x-1/2 border-t border-outline-variant/80 bg-surface-container-low/95 px-4 py-2 backdrop-blur-xl"
+      class="fixed bottom-0 left-1/2 z-30 w-full max-w-md -translate-x-1/2 border-t border-outline-variant/80 bg-surface-container-low/95 px-4 pt-2 pb-[calc(env(safe-area-inset-bottom)+0.5rem)] backdrop-blur-xl"
     >
       <div class="grid grid-cols-3 gap-2">
         <a

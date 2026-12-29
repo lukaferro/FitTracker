@@ -396,7 +396,7 @@ export interface ExerciseGuideRequestEvent {
                     <span class="material-symbols-outlined shrink-0 text-[16px]" aria-hidden="true">
                       add
                     </span>
-                    <span>{{ i18n.t('workout.addVariant') }}</span>
+                    <span>{{ i18n.t('workout.addVariant').replace('+ ', '') }}</span>
                   </button>
                 </div>
               }

@@ -11,30 +11,32 @@ import { I18nService } from '../shared/i18n.service';
         <aside
           aria-label="Extra Rest Timer"
           data-testid="rest-timer-overtime"
-          class="timer-pill-enter fixed bottom-4 left-1/2 z-40 w-[calc(100%-2rem)] max-w-sm -translate-x-1/2"
+          class="timer-pill-enter fixed bottom-[calc(env(safe-area-inset-bottom)+1rem)] left-1/2 z-40 w-[calc(100%-1.5rem)] max-w-md -translate-x-1/2"
         >
           <div
             class="flex flex-col gap-2.5 rounded-md border border-tertiary border-t-tertiary/80 bg-surface-container-high/95 p-3 shadow-[0_0_24px_rgba(16,185,129,0.28)] backdrop-blur-xl"
           >
             <div class="flex items-center justify-between gap-2">
-              <div class="min-w-0">
-                <div class="flex items-center gap-2">
-                  <span class="font-label text-[12px] font-bold tracking-wider text-tertiary uppercase">
+              <div class="flex min-w-0 flex-1 flex-col gap-0.5">
+                <div class="flex min-w-0 items-center gap-1.5">
+                  <span class="shrink-0 font-label text-[10px] leading-tight font-bold tracking-wider text-tertiary uppercase">
                     +{{ i18n.t('timer.overtimeLabel') }}
                   </span>
-                  <span
-                    data-testid="rest-timer-overtime-value"
-                    class="font-mono text-[24px] leading-7 font-bold text-tertiary tabular-nums"
-                  >
-                    {{ timer.formattedOvertime() }}
+                  <span class="truncate font-mono text-[10px] text-on-surface-variant tabular-nums">
+                    · {{ i18n.t('timer.totalRest') }} {{ timer.formattedTotalActualRest() }}
                   </span>
                 </div>
-                <p class="truncate font-mono text-[11px] text-on-surface-variant tabular-nums">
-                  {{ i18n.t('timer.totalRest') }} {{ timer.formattedTotalActualRest() }}
-                  @if (timer.exerciseName()) {
-                    <span> · {{ timer.exerciseName() }}</span>
-                  }
-                </p>
+                <span
+                  data-testid="rest-timer-overtime-value"
+                  class="block font-mono text-[24px] leading-7 font-bold whitespace-nowrap text-tertiary tabular-nums"
+                >
+                  {{ timer.formattedOvertime() }}
+                </span>
+                @if (timer.exerciseName()) {
+                  <p class="truncate font-body text-[11px] text-on-surface-variant">
+                    {{ timer.exerciseName() }}
+                  </p>
+                }
               </div>
 
               <div class="flex shrink-0 items-center gap-1.5">
@@ -42,7 +44,7 @@ import { I18nService } from '../shared/i18n.service';
                   type="button"
                   data-testid="start-next-set-btn"
                   (click)="timer.confirmStartNextSet()"
-                  class="spring-interact inline-flex min-h-11 items-center gap-1 rounded-sm bg-tertiary px-3 font-mono text-[11px] font-bold tracking-wide text-[#05070D] uppercase shadow-[0_0_12px_rgba(16,185,129,0.45)]"
+                  class="spring-interact inline-flex min-h-11 items-center gap-1 rounded-sm bg-tertiary px-2.5 font-mono text-[11px] font-bold tracking-wide whitespace-nowrap text-[#05070D] uppercase shadow-[0_0_12px_rgba(16,185,129,0.45)]"
                 >
                   <span class="material-symbols-outlined text-[16px]" aria-hidden="true">
                     play_arrow
@@ -55,7 +57,7 @@ import { I18nService } from '../shared/i18n.service';
                   data-testid="dismiss-overtime-btn"
                   (click)="timer.dismissOvertime()"
                   aria-label="Chiudi timer extra"
-                  class="spring-interact inline-flex min-h-11 min-w-11 items-center justify-center rounded-sm border border-outline-variant bg-surface-container-low text-on-surface-variant hover:border-error hover:text-error"
+                  class="spring-interact inline-flex min-h-11 min-w-10 items-center justify-center rounded-sm border border-outline-variant bg-surface-container-low text-on-surface-variant hover:border-error hover:text-error"
                 >
                   <span class="material-symbols-outlined text-[18px]" aria-hidden="true">
                     close
@@ -77,7 +79,7 @@ import { I18nService } from '../shared/i18n.service';
         @let urgent = timer.isUrgent();
         <aside
           aria-label="Arcade Rest Timer"
-          class="timer-pill-enter fixed bottom-4 left-1/2 z-40 w-[calc(100%-2rem)] max-w-sm -translate-x-1/2"
+          class="timer-pill-enter fixed bottom-[calc(env(safe-area-inset-bottom)+1rem)] left-1/2 z-40 w-[calc(100%-1.5rem)] max-w-md -translate-x-1/2"
         >
           <div
             class="flex flex-col gap-2.5 rounded-md border bg-surface-container-high/95 p-3 backdrop-blur-xl"
@@ -90,10 +92,10 @@ import { I18nService } from '../shared/i18n.service';
             "
           >
             <div class="flex items-center justify-between gap-2">
-              <div class="min-w-0">
-                <div class="flex items-center gap-2">
+              <div class="flex min-w-0 flex-1 flex-col gap-0.5">
+                <div class="flex min-w-0 items-center gap-1.5">
                   <span
-                    class="font-label text-[12px] uppercase"
+                    class="shrink-0 font-label text-[10px] leading-tight uppercase"
                     [class]="urgent ? 'text-primary' : 'text-secondary'"
                   >
                     @if (timer.isPaused()) {
@@ -104,17 +106,18 @@ import { I18nService } from '../shared/i18n.service';
                       {{ i18n.t('timer.rest') }}
                     }
                   </span>
-                  <span
-                    class="font-mono text-[24px] leading-7 font-bold text-on-surface tabular-nums"
-                  >
-                    {{ timer.formattedTime() }}
-                  </span>
+                  @if (timer.exerciseName()) {
+                    <span class="truncate font-body text-[11px] text-on-surface-variant">
+                      · {{ timer.exerciseName() }}
+                    </span>
+                  }
                 </div>
-                @if (timer.exerciseName()) {
-                  <p class="truncate font-body text-[11px] text-on-surface-variant">
-                    {{ timer.exerciseName() }}
-                  </p>
-                }
+                <span
+                  data-testid="rest-timer-countdown-value"
+                  class="block font-mono text-[26px] leading-7 font-bold whitespace-nowrap text-on-surface tabular-nums"
+                >
+                  {{ timer.formattedTime() }}
+                </span>
               </div>
 
               <div class="flex shrink-0 items-center gap-1">
@@ -122,7 +125,7 @@ import { I18nService } from '../shared/i18n.service';
                   type="button"
                   (click)="timer.addSeconds(-15)"
                   aria-label="Sottrai 15 secondi"
-                  class="spring-interact min-h-12 min-w-11 rounded-sm border border-outline-variant bg-surface-container-low px-2 font-mono text-[12px] font-semibold text-on-surface tabular-nums hover:border-secondary hover:text-secondary"
+                  class="spring-interact min-h-11 min-w-10 rounded-sm border border-outline-variant bg-surface-container-low px-1.5 font-mono text-[12px] font-semibold text-on-surface tabular-nums hover:border-secondary hover:text-secondary"
                 >
                   -15s
                 </button>
@@ -131,7 +134,7 @@ import { I18nService } from '../shared/i18n.service';
                   type="button"
                   (click)="timer.addSeconds(15)"
                   aria-label="Aggiungi 15 secondi"
-                  class="spring-interact min-h-12 min-w-11 rounded-sm border border-outline-variant bg-surface-container-low px-2 font-mono text-[12px] font-semibold text-on-surface tabular-nums hover:border-secondary hover:text-secondary"
+                  class="spring-interact min-h-11 min-w-10 rounded-sm border border-outline-variant bg-surface-container-low px-1.5 font-mono text-[12px] font-semibold text-on-surface tabular-nums hover:border-secondary hover:text-secondary"
                 >
                   +15s
                 </button>
@@ -140,7 +143,7 @@ import { I18nService } from '../shared/i18n.service';
                   type="button"
                   (click)="timer.togglePause()"
                   [attr.aria-label]="timer.isPaused() ? 'Riprendi timer' : 'Pausa timer'"
-                  class="spring-interact inline-flex min-h-12 min-w-11 items-center justify-center rounded-sm border border-outline-variant bg-surface-container-low text-on-surface hover:border-primary hover:text-primary"
+                  class="spring-interact inline-flex min-h-11 min-w-10 items-center justify-center rounded-sm border border-outline-variant bg-surface-container-low text-on-surface hover:border-primary hover:text-primary"
                 >
                   <span class="material-symbols-outlined text-[18px]" aria-hidden="true">
                     {{ timer.isPaused() ? 'play_arrow' : 'pause' }}
@@ -151,7 +154,7 @@ import { I18nService } from '../shared/i18n.service';
                   type="button"
                   (click)="timer.skip()"
                   aria-label="Salta timer"
-                  class="spring-interact inline-flex min-h-12 min-w-12 items-center justify-center rounded-sm bg-secondary text-on-secondary hover:bg-on-secondary-container"
+                  class="spring-interact inline-flex min-h-11 min-w-11 items-center justify-center rounded-sm bg-secondary text-on-secondary hover:bg-on-secondary-container"
                 >
                   <span class="material-symbols-outlined text-[20px]" aria-hidden="true">
                     skip_next
