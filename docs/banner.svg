@@ -1,0 +1,125 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 300" width="1200" height="300" role="img" aria-labelledby="title desc">
+  <title id="title">FitTracker — Aegis Arcade HUD Fitness Tracker</title>
+  <desc id="desc">App mobile Android e web offline-first con 1.324 esercizi, AI Tactical Coach, Rest Timer a schermo spento e progressione RPG.</desc>
+
+  <defs>
+    <pattern id="hud-grid" width="24" height="24" patternUnits="userSpaceOnUse">
+      <path d="M 24 0 L 0 0 0 24" fill="none" stroke="#06B6D4" stroke-opacity="0.08" stroke-width="1"/>
+    </pattern>
+
+    <radialGradient id="glow-cyan" cx="16%" cy="50%" r="36%">
+      <stop offset="0%" stop-color="#06B6D4" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#06B6D4" stop-opacity="0"/>
+    </radialGradient>
+
+    <radialGradient id="glow-amber" cx="88%" cy="48%" r="34%">
+      <stop offset="0%" stop-color="#F59E0B" stop-opacity="0.20"/>
+      <stop offset="100%" stop-color="#F59E0B" stop-opacity="0"/>
+    </radialGradient>
+
+    <linearGradient id="top-accent" x1="0" y1="0" x2="1200" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#06B6D4"/>
+      <stop offset="52%" stop-color="#F59E0B"/>
+      <stop offset="100%" stop-color="#EC4899"/>
+    </linearGradient>
+
+    <linearGradient id="logo-box-grad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#111624"/>
+      <stop offset="100%" stop-color="#0B0E17"/>
+    </linearGradient>
+
+    <linearGradient id="lf-racing-core" x1="3" y1="5" x2="40" y2="31" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#06B6D4"/>
+      <stop offset="52%" stop-color="#67E8F9"/>
+      <stop offset="100%" stop-color="#F59E0B"/>
+    </linearGradient>
+
+    <linearGradient id="lf-racing-bridge" x1="12" y1="14" x2="35" y2="23" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F59E0B"/>
+      <stop offset="100%" stop-color="#EC4899"/>
+    </linearGradient>
+
+    <clipPath id="card-clip">
+      <rect x="2" y="2" width="1196" height="296" rx="18"/>
+    </clipPath>
+  </defs>
+
+  <!-- Main Card Background -->
+  <g clip-path="url(#card-clip)">
+    <rect x="2" y="2" width="1196" height="296" rx="18" fill="#05070D"/>
+    <rect x="2" y="2" width="1196" height="296" fill="url(#hud-grid)"/>
+    <rect x="2" y="2" width="1196" height="296" fill="url(#glow-cyan)"/>
+    <rect x="2" y="2" width="1196" height="296" fill="url(#glow-amber)"/>
+    <!-- Subtle top accent bar -->
+    <rect x="2" y="2" width="1196" height="4" fill="url(#top-accent)"/>
+    <!-- Soft bottom scanline sheen -->
+    <line x1="60" y1="248" x2="1140" y2="248" stroke="#06B6D4" stroke-opacity="0.14" stroke-width="1"/>
+  </g>
+
+  <!-- Outer border -->
+  <rect x="2" y="2" width="1196" height="296" rx="18" fill="none" stroke="#06B6D4" stroke-opacity="0.45" stroke-width="1.5"/>
+
+  <!-- Cyberpunk Corner Brackets -->
+  <path d="M 24 44 L 24 24 L 44 24" fill="none" stroke="#06B6D4" stroke-width="2" stroke-opacity="0.8"/>
+  <path d="M 1156 24 L 1176 24 L 1176 44" fill="none" stroke="#F59E0B" stroke-width="2" stroke-opacity="0.8"/>
+  <path d="M 24 256 L 24 276 L 44 276" fill="none" stroke="#06B6D4" stroke-width="2" stroke-opacity="0.55"/>
+  <path d="M 1156 276 L 1176 276 L 1176 256" fill="none" stroke="#EC4899" stroke-width="2" stroke-opacity="0.65"/>
+
+  <!-- Left HUD Logo Box (Official LF Monogram) -->
+  <g transform="translate(88, 78)">
+    <rect x="0" y="0" width="144" height="144" rx="14" fill="url(#logo-box-grad)" stroke="#06B6D4" stroke-opacity="0.65" stroke-width="2"/>
+    <rect x="6" y="6" width="132" height="132" rx="10" fill="none" stroke="#06B6D4" stroke-opacity="0.16" stroke-width="1"/>
+
+    <!-- Official LF Monogram scaled cleanly -->
+    <g transform="translate(22, 30) scale(2.3)">
+      <!-- Cyan chromatic ghost -->
+      <g transform="translate(-1.8, -0.5)" opacity="0.35">
+        <path d="M7 5H13.5L9.8 24.5H20.5L18.8 31H3.2L7 5Z" fill="#06B6D4"/>
+        <path d="M17.8 5H39.5L37.8 11.2H24.2L22.9 16.4H34.8L33.2 22.2H21.6L19.6 31H13.1L17.8 5Z" fill="#06B6D4"/>
+        <path d="M12.5 18.5L26.5 14.5L25.4 18.2L11.5 22.2Z" fill="#06B6D4"/>
+      </g>
+      <!-- Magenta chromatic ghost -->
+      <g transform="translate(1.8, 0.5)" opacity="0.35">
+        <path d="M7 5H13.5L9.8 24.5H20.5L18.8 31H3.2L7 5Z" fill="#EC4899"/>
+        <path d="M17.8 5H39.5L37.8 11.2H24.2L22.9 16.4H34.8L33.2 22.2H21.6L19.6 31H13.1L17.8 5Z" fill="#EC4899"/>
+        <path d="M12.5 18.5L26.5 14.5L25.4 18.2L11.5 22.2Z" fill="#EC4899"/>
+      </g>
+      <!-- Core LF -->
+      <path d="M7 5H13.5L9.8 24.5H20.5L18.8 31H3.2L7 5Z" fill="url(#lf-racing-core)"/>
+      <path d="M17.8 5H39.5L37.8 11.2H24.2L22.9 16.4H34.8L33.2 22.2H21.6L19.6 31H13.1L17.8 5Z" fill="url(#lf-racing-core)"/>
+      <path d="M11.6 19.2L26.8 15.2L25.8 18.6L10.8 22.6Z" fill="url(#lf-racing-bridge)"/>
+    </g>
+  </g>
+
+  <!-- Right Main Typography Column -->
+  <g transform="translate(274, 0)">
+    <!-- Eyebrow -->
+    <circle cx="6" cy="84" r="4" fill="#10B981"/>
+    <text x="20" y="89" fill="#06B6D4" font-family="'JetBrains Mono', 'Consolas', 'Courier New', monospace" font-size="13" font-weight="700" letter-spacing="3">AEGIS ARCADE HUD · ANDROID &amp; WEB</text>
+
+    <!-- Main Title -->
+    <text x="0" y="152" fill="#E1E2EC" font-family="'Segoe UI', 'Inter', system-ui, -apple-system, sans-serif" font-size="58" font-weight="800" letter-spacing="4">FITTRACKER</text>
+
+    <!-- Subtitle -->
+    <text x="0" y="186" fill="#A9ABB4" font-family="'Segoe UI', 'Inter', system-ui, -apple-system, sans-serif" font-size="18" font-weight="400">Allena, traccia i recuperi a schermo spento, consulta 1.324 esercizi e scala i livelli RPG.</text>
+
+    <!-- 4 Clean HUD Feature Pills -->
+    <g transform="translate(0, 208)" font-family="'JetBrains Mono', 'Consolas', 'Courier New', monospace" font-size="12" font-weight="700" letter-spacing="0.8">
+      <!-- Pill 1: Cyan -->
+      <rect x="0" y="0" width="206" height="32" rx="6" fill="#083344" fill-opacity="0.78" stroke="#06B6D4" stroke-opacity="0.7" stroke-width="1"/>
+      <text x="103" y="20" fill="#67E8F9" text-anchor="middle">1.324 ESERCIZI · GIF</text>
+
+      <!-- Pill 2: Magenta -->
+      <rect x="220" y="0" width="186" height="32" rx="6" fill="#500724" fill-opacity="0.78" stroke="#EC4899" stroke-opacity="0.7" stroke-width="1"/>
+      <text x="313" y="20" fill="#FBCFE8" text-anchor="middle">AI TACTICAL COACH</text>
+
+      <!-- Pill 3: Amber -->
+      <rect x="420" y="0" width="180" height="32" rx="6" fill="#451A03" fill-opacity="0.78" stroke="#F59E0B" stroke-opacity="0.7" stroke-width="1"/>
+      <text x="510" y="20" fill="#FDE68A" text-anchor="middle">ALARM REST TIMER</text>
+
+      <!-- Pill 4: Emerald -->
+      <rect x="614" y="0" width="194" height="32" rx="6" fill="#003824" fill-opacity="0.78" stroke="#10B981" stroke-opacity="0.7" stroke-width="1"/>
+      <text x="711" y="20" fill="#6FFBBE" text-anchor="middle">OFFLINE-FIRST · RPG</text>
+    </g>
+  </g>
+</svg>
