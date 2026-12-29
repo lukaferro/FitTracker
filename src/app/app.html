@@ -76,6 +76,32 @@
         </div>
       }
 
+      @if (!routeReady()) {
+        <div
+          aria-label="Loading FitTracker"
+          class="pointer-events-none fixed inset-0 z-20 mx-auto flex max-w-md flex-col gap-4 bg-surface px-4 pt-[calc(env(safe-area-inset-top)+1rem)] pb-24"
+        >
+          <div class="flex items-center gap-3 pt-1">
+            <div class="arcade-skeleton-line h-10 w-10 rounded-sm"></div>
+            <div class="flex flex-col gap-1.5">
+              <div class="arcade-skeleton-line h-3 w-24 rounded-sm"></div>
+              <div class="arcade-skeleton-line h-5 w-36 rounded-sm"></div>
+            </div>
+          </div>
+          <div class="arcade-skeleton flex flex-col gap-3 rounded-md p-4">
+            <div class="arcade-skeleton-line h-3 w-28 rounded-sm"></div>
+            <div class="arcade-skeleton-line h-6 w-48 rounded-sm"></div>
+            <div class="arcade-skeleton-line h-12 w-full rounded-sm"></div>
+          </div>
+          <div class="grid grid-cols-3 gap-2.5">
+            <div class="arcade-skeleton h-16 rounded-md"></div>
+            <div class="arcade-skeleton h-16 rounded-md"></div>
+            <div class="arcade-skeleton h-16 rounded-md"></div>
+          </div>
+          <div class="arcade-skeleton h-20 rounded-md"></div>
+        </div>
+      }
+
       <router-outlet />
     </div>
   </div>

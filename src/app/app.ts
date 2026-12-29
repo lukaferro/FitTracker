@@ -5,8 +5,15 @@ import {
   effect,
   inject,
   OnInit,
+  signal,
 } from '@angular/core';
-import { Router, RouterOutlet } from '@angular/router';
+import {
+  NavigationCancel,
+  NavigationEnd,
+  NavigationError,
+  Router,
+  RouterOutlet,
+} from '@angular/router';
 import { Capacitor } from '@capacitor/core';
 import { StatusBar, Style } from '@capacitor/status-bar';
 import { AppUpdateService } from './core/services/app-update.service';
@@ -27,6 +34,7 @@ import { AmbientGlitchService } from './features/shared/ambient-glitch.service';
 export class App implements OnInit {
   protected readonly ambientGlitch = inject(AmbientGlitchService);
   protected readonly appUpdate = inject(AppUpdateService);
+  protected readonly routeReady = signal(false);
   private readonly authService = inject(AuthService);
   private readonly destroyRef = inject(DestroyRef);
   private readonly router = inject(Router);
@@ -39,6 +47,17 @@ export class App implements OnInit {
   private prewarmed = false;
 
   constructor() {
+    const navSub = this.router.events.subscribe((event) => {
+      if (
+        event instanceof NavigationEnd ||
+        event instanceof NavigationCancel ||
+        event instanceof NavigationError
+      ) {
+        this.routeReady.set(true);
+      }
+    });
+    this.destroyRef.onDestroy(() => navSub.unsubscribe());
+
     effect(() => {
       const session = this.authService.session();
       if (session !== null && !this.prewarmed) {
