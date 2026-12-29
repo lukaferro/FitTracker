@@ -55,19 +55,37 @@
 
 ## 📸 Anteprima dell'App
 
-<div align="center">
+### 01 · Allenamento, Varianti & Guida Tecnica
 
-| Home Dashboard | Workout HUD &amp; Rest Timer | Guida Esercizio &amp; GIF |
-| :---: | :---: | :---: |
-| <img src="docs/screenshots/home.png" width="240" alt="Home Dashboard FitTracker" /> | <img src="docs/screenshots/workout.png" width="240" alt="Allenamento attivo con selettore varianti e timer recupero" /> | <img src="docs/screenshots/exercise-guide.png" width="240" alt="Modale guida esercizio con GIF e istruzioni in italiano" /> |
-| Rotazione schede, obiettivo settimanale, XP e scelta manuale | Serie, suggerimenti live, varianti inline e barra recupero | Istruzioni passo-passo IT e GIF 180×180 (`© Gym visual`) |
+<p align="center">
+  <img src="docs/showcase-training.png" alt="FitTracker — Home Dashboard, Workout HUD con Rest Timer e Guida Esercizio con GIF" width="100%" />
+</p>
 
-| Codex 1.324 Esercizi | AI Tactical Coach | Profilo RPG &amp; Emblemi |
-| :---: | :---: | :---: |
-| <img src="docs/screenshots/codex.png" width="240" alt="Codex 1324 esercizi con ricerca e filtri" /> | <img src="docs/screenshots/stats-coach.png" width="240" alt="AI Tactical Coach e progressioni pronte" /> | <img src="docs/screenshots/character.png" width="240" alt="Profilo personaggio RPG con emblema evolutivo" /> |
-| Ricerca bilingue IT/EN, filtri muscolo/attrezzo e cache offline | Progressioni pronte, volume 7G e analisi palestra/affollamento | Emblemi evolutivi a 6 tier, statistiche STR/END/AGI/VIT e gear |
+- **Home Dashboard** — rotazione continua Upper/Lower/Full Body/Custom, obiettivo settimanale, XP e scelta manuale persistente.
+- **Workout HUD & Rest Timer** — serie, suggerimenti live, menu varianti con rinomina/eliminazione inline e barra recupero (`02:00`) anti-taglio con tracciamento `+EXTRA`.
+- **Guida Esercizio & GIF** — modale `z-[70]` sopra l'header sticky con istruzioni passo-passo in italiano e GIF animate 180×180 (`© Gym visual`).
 
-</div>
+### 02 · Codex 1.324 Esercizi, AI Coach & Profilo RPG
+
+<p align="center">
+  <img src="docs/showcase-intelligence.png" alt="FitTracker — Codex 1324 Esercizi, AI Tactical Coach e Profilo RPG" width="100%" />
+</p>
+
+- **Codex 1.324 Esercizi** — catalogo integrato con ricerca bilingue IT/EN, filtri per muscolo/attrezzo, varianti intelligenti e cache offline.
+- **AI Tactical Coach** — progressioni pronte, volume 7G, stalli/deload e riordino giorni tarato su palestra, affollamento e abitudini.
+- **Profilo RPG & Emblemi** — progressione XP, emblemi evolutivi a 6 tier stile COD, statistiche `STR/END/AGI/VIT` ed equipaggiamento sincronizzato.
+
+<details>
+<summary><b>🔍 Visualizza i 6 screenshot singoli ad alta risoluzione</b></summary>
+
+- [Home Dashboard](docs/screenshots/home.png)
+- [Workout HUD & Rest Timer](docs/screenshots/workout.png)
+- [Guida Esercizio & GIF](docs/screenshots/exercise-guide.png)
+- [Codex 1.324 Esercizi](docs/screenshots/codex.png)
+- [AI Tactical Coach](docs/screenshots/stats-coach.png)
+- [Profilo RPG & Emblemi](docs/screenshots/character.png)
+
+</details>
 
 ---
 
