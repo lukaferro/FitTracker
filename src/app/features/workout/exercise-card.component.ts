@@ -36,6 +36,11 @@ export interface AdHocVariantEvent {
   saveToPlan: boolean;
 }
 
+export interface RenameVariantEvent {
+  oldName: string;
+  newName: string;
+}
+
 export interface LegacyVariantMigrationEvent {
   exerciseId: string;
   primaryName: string;
@@ -263,26 +268,122 @@ export interface ExerciseGuideRequestEvent {
                   <!-- Alternative Variants -->
                   @for (variant of allVariantOptions(); track variant) {
                     @let isSelected = isVariantSelected(variant);
-                    <button
-                      type="button"
-                      role="option"
-                      data-testid="variant-option-item"
-                      [attr.aria-selected]="isSelected"
-                      (click)="chooseVariantFromDropdown(variant)"
-                      class="flex min-h-11 w-full items-center justify-between gap-2 px-3 py-2 text-left font-body text-[13px] transition-colors"
-                      [class]="
-                        isSelected
-                          ? 'bg-secondary-container/55 font-bold text-secondary'
-                          : 'text-on-surface hover:bg-surface-container'
-                      "
-                    >
-                      <span class="truncate">{{ variant }}</span>
-                      @if (isSelected) {
-                        <span class="material-symbols-outlined shrink-0 text-[18px] text-secondary" aria-hidden="true">
-                          check
+                    @if (editingVariantName() === variant) {
+                      <div
+                        data-testid="variant-rename-row"
+                        class="flex items-center gap-1.5 bg-surface-container px-2 py-1.5"
+                        (click)="$event.stopPropagation()"
+                      >
+                        <input
+                          type="text"
+                          data-testid="variant-rename-input"
+                          [value]="editVariantDraft()"
+                          (input)="onEditVariantInput($event)"
+                          (keydown.enter)="confirmRenameVariant(variant)"
+                          (keydown.escape)="cancelRenameVariant()"
+                          class="min-h-9 min-w-0 flex-1 rounded-sm border border-primary/70 bg-surface-container-low px-2 font-body text-[12px] text-on-surface outline-none focus:border-primary"
+                        />
+                        <button
+                          type="button"
+                          data-testid="variant-rename-save"
+                          [disabled]="!editVariantDraft().trim()"
+                          (click)="confirmRenameVariant(variant)"
+                          [attr.aria-label]="i18n.t('workout.saveVariantBtn')"
+                          class="inline-flex min-h-9 min-w-9 shrink-0 items-center justify-center rounded-sm bg-tertiary text-[#05070D] disabled:opacity-40"
+                        >
+                          <span class="material-symbols-outlined text-[16px]" aria-hidden="true">
+                            check
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          data-testid="variant-rename-cancel"
+                          (click)="cancelRenameVariant()"
+                          [attr.aria-label]="i18n.t('char.cancel')"
+                          class="inline-flex min-h-9 min-w-9 shrink-0 items-center justify-center rounded-sm border border-outline-variant bg-surface-container-low text-on-surface-variant"
+                        >
+                          <span class="material-symbols-outlined text-[16px]" aria-hidden="true">
+                            close
+                          </span>
+                        </button>
+                      </div>
+                    } @else if (confirmingDeleteVariant() === variant) {
+                      <div
+                        data-testid="variant-delete-confirm-row"
+                        class="flex items-center justify-between gap-2 bg-on-error/30 px-2.5 py-2"
+                        (click)="$event.stopPropagation()"
+                      >
+                        <span class="truncate font-body text-[12px] font-semibold text-error">
+                          {{ i18n.t('workout.deleteVariantConfirm') }} "{{ variant }}"?
                         </span>
-                      }
-                    </button>
+                        <div class="flex shrink-0 items-center gap-1">
+                          <button
+                            type="button"
+                            data-testid="variant-delete-cancel"
+                            (click)="cancelDeleteVariant()"
+                            class="min-h-8 rounded-sm border border-outline-variant bg-surface-container px-2 font-mono text-[10px] font-bold text-on-surface-variant uppercase"
+                          >
+                            {{ i18n.t('char.cancel') }}
+                          </button>
+                          <button
+                            type="button"
+                            data-testid="variant-delete-confirm"
+                            (click)="confirmDeleteVariant(variant)"
+                            class="min-h-8 rounded-sm bg-error px-2 font-mono text-[10px] font-bold text-white uppercase"
+                          >
+                            {{ i18n.t('workout.deleteVariantConfirm') }}
+                          </button>
+                        </div>
+                      </div>
+                    } @else {
+                      <div
+                        class="flex min-h-11 w-full items-center transition-colors"
+                        [class]="
+                          isSelected
+                            ? 'bg-secondary-container/55 text-secondary'
+                            : 'text-on-surface hover:bg-surface-container'
+                        "
+                      >
+                        <button
+                          type="button"
+                          role="option"
+                          data-testid="variant-option-item"
+                          [attr.aria-selected]="isSelected"
+                          (click)="chooseVariantFromDropdown(variant)"
+                          class="flex min-h-11 min-w-0 flex-1 items-center justify-between gap-2 py-2 pr-1.5 pl-3 text-left font-body text-[13px]"
+                          [class.font-bold]="isSelected"
+                        >
+                          <span class="truncate">{{ variant }}</span>
+                          @if (isSelected) {
+                            <span class="material-symbols-outlined shrink-0 text-[18px] text-secondary" aria-hidden="true">
+                              check
+                            </span>
+                          }
+                        </button>
+                        <button
+                          type="button"
+                          data-testid="variant-edit-btn"
+                          (click)="startRenameVariant(variant, $event)"
+                          [attr.aria-label]="i18n.t('workout.renameVariantAria')"
+                          class="inline-flex min-h-10 min-w-10 shrink-0 items-center justify-center text-on-surface-variant hover:text-primary"
+                        >
+                          <span class="material-symbols-outlined text-[16px]" aria-hidden="true">
+                            edit
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          data-testid="variant-delete-btn"
+                          (click)="requestDeleteVariant(variant, $event)"
+                          [attr.aria-label]="i18n.t('workout.deleteVariantAria')"
+                          class="inline-flex min-h-10 min-w-10 shrink-0 items-center justify-center pr-1 text-on-surface-variant hover:text-error"
+                        >
+                          <span class="material-symbols-outlined text-[16px]" aria-hidden="true">
+                            delete
+                          </span>
+                        </button>
+                      </div>
+                    }
                   }
 
                   <!-- Quick Add Ad-Hoc Variant Action inside Dropdown -->
@@ -387,34 +488,22 @@ export interface ExerciseGuideRequestEvent {
                 }
               </div>
             }
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <label class="flex cursor-pointer items-center gap-2 font-body text-[12px] text-on-surface-variant">
-                <input
-                  type="checkbox"
-                  [checked]="saveAdHocToPlan()"
-                  (change)="onSaveToPlanToggle($event)"
-                  class="h-4 w-4 accent-cyan-400"
-                />
-                <span>{{ i18n.t('workout.saveVariantToPlan') }}</span>
-              </label>
-
-              <div class="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  (click)="cancelAdHocVariant()"
-                  class="spring-interact min-h-9 rounded-sm border border-outline-variant bg-surface-container px-2.5 font-mono text-[10px] font-bold text-on-surface-variant uppercase"
-                >
-                  {{ i18n.t('char.cancel') }}
-                </button>
-                <button
-                  type="button"
-                  [disabled]="!adHocVariantInput().trim()"
-                  (click)="submitAdHocVariant()"
-                  class="spring-interact min-h-9 rounded-sm bg-primary px-3 font-mono text-[10px] font-bold text-on-primary uppercase disabled:opacity-50"
-                >
-                  {{ i18n.t('workout.applyVariant') }}
-                </button>
-              </div>
+            <div class="flex items-center justify-end gap-1.5">
+              <button
+                type="button"
+                (click)="cancelAdHocVariant()"
+                class="spring-interact min-h-9 rounded-sm border border-outline-variant bg-surface-container px-2.5 font-mono text-[10px] font-bold text-on-surface-variant uppercase"
+              >
+                {{ i18n.t('char.cancel') }}
+              </button>
+              <button
+                type="button"
+                [disabled]="!adHocVariantInput().trim()"
+                (click)="submitAdHocVariant()"
+                class="spring-interact min-h-9 rounded-sm bg-primary px-3 font-mono text-[10px] font-bold text-on-primary uppercase disabled:opacity-50"
+              >
+                {{ i18n.t('workout.applyVariant') }}
+              </button>
             </div>
           </div>
         }
@@ -767,6 +856,8 @@ export class ExerciseCardComponent {
   readonly lastSetRemoved = output<string>();
   readonly variantSelected = output<string | null>();
   readonly adHocVariantAdded = output<AdHocVariantEvent>();
+  readonly variantRenamed = output<RenameVariantEvent>();
+  readonly variantDeleted = output<string>();
   readonly legacyVariantsMigrated = output<LegacyVariantMigrationEvent>();
   readonly sessionNoteChanged = output<string>();
   readonly moveUp = output<void>();
@@ -779,7 +870,9 @@ export class ExerciseCardComponent {
   protected readonly showAdHocVariantForm = signal(false);
   protected readonly variantDropdownOpen = signal(false);
   protected readonly adHocVariantInput = signal('');
-  protected readonly saveAdHocToPlan = signal(false);
+  protected readonly editingVariantName = signal<string | null>(null);
+  protected readonly editVariantDraft = signal('');
+  protected readonly confirmingDeleteVariant = signal<string | null>(null);
   protected readonly showInlineMigration = signal(false);
   protected readonly inlinePrimaryName = signal('');
   protected readonly inlineVariants = signal<string[]>([]);
@@ -980,17 +1073,74 @@ export class ExerciseCardComponent {
   }
 
   protected toggleVariantDropdown(): void {
-    this.variantDropdownOpen.update((open) => !open);
+    this.variantDropdownOpen.update((open) => {
+      const next = !open;
+      if (!next) {
+        this.resetVariantEditState();
+      }
+      return next;
+    });
   }
 
   protected chooseVariantFromDropdown(variant: string | null): void {
+    this.resetVariantEditState();
     this.variantDropdownOpen.set(false);
     this.selectVariant(variant);
   }
 
   protected openAdHocFromDropdown(): void {
+    this.resetVariantEditState();
     this.variantDropdownOpen.set(false);
     this.showAdHocVariantForm.set(true);
+  }
+
+  protected startRenameVariant(variant: string, event: Event): void {
+    event.stopPropagation();
+    this.confirmingDeleteVariant.set(null);
+    this.editingVariantName.set(variant);
+    this.editVariantDraft.set(variant);
+  }
+
+  protected onEditVariantInput(event: Event): void {
+    this.editVariantDraft.set((event.target as HTMLInputElement).value);
+  }
+
+  protected cancelRenameVariant(): void {
+    this.editingVariantName.set(null);
+    this.editVariantDraft.set('');
+  }
+
+  protected confirmRenameVariant(oldName: string): void {
+    const newName = this.editVariantDraft().trim().replace(/\s+/g, ' ');
+    if (!newName) {
+      return;
+    }
+    this.cancelRenameVariant();
+    if (newName === oldName) {
+      return;
+    }
+    this.variantRenamed.emit({ oldName, newName });
+  }
+
+  protected requestDeleteVariant(variant: string, event: Event): void {
+    event.stopPropagation();
+    this.cancelRenameVariant();
+    this.confirmingDeleteVariant.set(variant);
+  }
+
+  protected cancelDeleteVariant(): void {
+    this.confirmingDeleteVariant.set(null);
+  }
+
+  protected confirmDeleteVariant(variant: string): void {
+    this.confirmingDeleteVariant.set(null);
+    this.variantDeleted.emit(variant);
+  }
+
+  private resetVariantEditState(): void {
+    this.editingVariantName.set(null);
+    this.editVariantDraft.set('');
+    this.confirmingDeleteVariant.set(null);
   }
 
   protected selectVariant(variant: string | null): void {
@@ -1005,13 +1155,8 @@ export class ExerciseCardComponent {
     this.adHocVariantInput.set((event.target as HTMLInputElement).value);
   }
 
-  protected onSaveToPlanToggle(event: Event): void {
-    this.saveAdHocToPlan.set((event.target as HTMLInputElement).checked);
-  }
-
   protected cancelAdHocVariant(): void {
     this.adHocVariantInput.set('');
-    this.saveAdHocToPlan.set(false);
     this.showAdHocVariantForm.set(false);
   }
 
@@ -1022,7 +1167,7 @@ export class ExerciseCardComponent {
     }
     this.adHocVariantAdded.emit({
       name,
-      saveToPlan: this.saveAdHocToPlan(),
+      saveToPlan: true,
     });
     this.cancelAdHocVariant();
   }

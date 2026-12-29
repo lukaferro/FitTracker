@@ -42,6 +42,7 @@ import {
   ExerciseCardComponent,
   ExerciseGuideRequestEvent,
   LegacyVariantMigrationEvent,
+  RenameVariantEvent,
   SetFieldChangeEvent,
 } from './exercise-card.component';
 import { RestTimerBarComponent } from './rest-timer-bar.component';
@@ -209,6 +210,8 @@ interface SessionPersonalRecord {
                   (lastSetRemoved)="onRemoveLastSet(ex.id)"
                   (variantSelected)="onVariantSelected(ex, $event)"
                   (adHocVariantAdded)="onAdHocVariantAdded(ex, $event)"
+                  (variantRenamed)="onVariantRenamed(ex, $event)"
+                  (variantDeleted)="onVariantDeleted(ex, $event)"
                   (legacyVariantsMigrated)="onLegacyVariantsMigrated($event)"
                   (sessionNoteChanged)="onExerciseNoteChanged(ex.id, $event)"
                   (moveUp)="moveExercise(ex.id, -1)"
@@ -935,6 +938,25 @@ export class ActiveWorkoutComponent implements OnInit {
       return;
     }
 
+    this.workout.update((w) => {
+      if (!w) {
+        return w;
+      }
+      return {
+        ...w,
+        exercises: w.exercises.map((ex) => {
+          if (ex.id !== exercise.id) {
+            return ex;
+          }
+          const nextVariants = getExerciseVariants(ex.name, [
+            ...(ex.variants ?? []),
+            normalized,
+          ]);
+          return { ...ex, variants: nextVariants };
+        }),
+      };
+    });
+
     this.adHocVariantsByExercise.update((map) => {
       const next = new Map(map);
       const existing = next.get(exercise.id) ?? [];
@@ -944,11 +966,162 @@ export class ActiveWorkoutComponent implements OnInit {
       return next;
     });
 
-    if (event.saveToPlan) {
-      void this.workoutService.addExerciseVariant(exercise.id, normalized);
-    }
+    // Always persist variants directly to Supabase + local cache (#23)
+    void this.workoutService.addExerciseVariant(exercise.id, normalized);
 
     this.onVariantSelected(exercise, normalized);
+  }
+
+  protected onVariantRenamed(
+    exercise: Exercise,
+    event: RenameVariantEvent
+  ): void {
+    const oldLower = event.oldName.trim().toLowerCase();
+    const newName = normalizeVariantName(exercise.name, event.newName);
+    if (!oldLower || !newName || event.oldName.trim() === newName) {
+      return;
+    }
+
+    this.workout.update((w) => {
+      if (!w) {
+        return w;
+      }
+      return {
+        ...w,
+        exercises: w.exercises.map((ex) => {
+          if (ex.id !== exercise.id) {
+            return ex;
+          }
+          const replaced = (ex.variants ?? []).map((v) =>
+            v.trim().toLowerCase() === oldLower ? newName : v
+          );
+          if (!replaced.some((v) => v.trim().toLowerCase() === newName.toLowerCase())) {
+            replaced.push(newName);
+          }
+          return {
+            ...ex,
+            variants: getExerciseVariants(ex.name, replaced),
+          };
+        }),
+      };
+    });
+
+    this.adHocVariantsByExercise.update((map) => {
+      const next = new Map(map);
+      const existing = next.get(exercise.id) ?? [];
+      const updated = existing.map((v) =>
+        v.trim().toLowerCase() === oldLower ? newName : v
+      );
+      next.set(exercise.id, updated);
+      return next;
+    });
+
+    this.historyByExercise.update((map) => {
+      const next = new Map(map);
+      const baseHistory = next.get(exercise.id);
+      if (baseHistory?.knownVariants?.length) {
+        next.set(exercise.id, {
+          ...baseHistory,
+          knownVariants: baseHistory.knownVariants.map((v) =>
+            v.trim().toLowerCase() === oldLower ? newName : v
+          ),
+        });
+      }
+      const oldKey = buildVariantKey(exercise.id, event.oldName);
+      const oldVarHist = next.get(oldKey);
+      if (oldVarHist) {
+        next.delete(oldKey);
+        next.set(buildVariantKey(exercise.id, newName), {
+          ...oldVarHist,
+          variantName: newName,
+        });
+      }
+      return next;
+    });
+
+    const currentSelected = this.selectedVariantByExercise().get(exercise.id);
+    if (currentSelected && currentSelected.trim().toLowerCase() === oldLower) {
+      this.selectedVariantByExercise.update((map) => {
+        const next = new Map(map);
+        next.set(exercise.id, newName);
+        return next;
+      });
+      this.setsByExercise.update((map) => {
+        const next = new Map(map);
+        const rows = next.get(exercise.id) ?? [];
+        next.set(
+          exercise.id,
+          rows.map((r) => ({ ...r, variantName: newName }))
+        );
+        return next;
+      });
+      this.persistSessionExerciseLog(exercise.id);
+    }
+
+    void this.workoutService.renameExerciseVariant(
+      exercise.id,
+      event.oldName,
+      newName
+    );
+  }
+
+  protected onVariantDeleted(exercise: Exercise, variantName: string): void {
+    const targetLower = variantName.trim().toLowerCase();
+    if (!targetLower) {
+      return;
+    }
+
+    this.workout.update((w) => {
+      if (!w) {
+        return w;
+      }
+      return {
+        ...w,
+        exercises: w.exercises.map((ex) => {
+          if (ex.id !== exercise.id) {
+            return ex;
+          }
+          return {
+            ...ex,
+            variants: (ex.variants ?? []).filter(
+              (v) => v.trim().toLowerCase() !== targetLower
+            ),
+          };
+        }),
+      };
+    });
+
+    this.adHocVariantsByExercise.update((map) => {
+      const next = new Map(map);
+      const existing = next.get(exercise.id) ?? [];
+      next.set(
+        exercise.id,
+        existing.filter((v) => v.trim().toLowerCase() !== targetLower)
+      );
+      return next;
+    });
+
+    this.historyByExercise.update((map) => {
+      const next = new Map(map);
+      const baseHistory = next.get(exercise.id);
+      if (baseHistory?.knownVariants?.length) {
+        next.set(exercise.id, {
+          ...baseHistory,
+          knownVariants: baseHistory.knownVariants.filter(
+            (v) => v.trim().toLowerCase() !== targetLower
+          ),
+        });
+      }
+      next.delete(buildVariantKey(exercise.id, variantName));
+      return next;
+    });
+
+    const currentSelected = this.selectedVariantByExercise().get(exercise.id);
+    if (currentSelected && currentSelected.trim().toLowerCase() === targetLower) {
+      this.onVariantSelected(exercise, null);
+    }
+
+    void this.workoutService.deleteExerciseVariant(exercise.id, variantName);
   }
 
   protected onCatalogVariantPicked(

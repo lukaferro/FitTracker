@@ -164,4 +164,88 @@ describe('ExerciseCardComponent variant select dropdown (#21)', () => {
     });
     expect(root.querySelector('app-exercise-guide-modal')).toBeNull();
   });
+
+  it('always saves new variants without a checkbox (#23)', () => {
+    const spy = vi.spyOn(component.adHocVariantAdded, 'emit');
+    fixture.componentRef.setInput('availableVariants', []);
+    fixture.detectChanges();
+
+    (root.querySelector('[data-testid="variant-add-inline"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    expect(root.querySelector('input[type="checkbox"]')).toBeNull();
+
+    const input = root.querySelector('input[type="text"]') as HTMLInputElement;
+    input.value = 'Alzate al cavo basso';
+    input.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    const buttons = Array.from(root.querySelectorAll('button'));
+    const applyBtn = buttons.find((b) =>
+      (b.textContent ?? '').toLowerCase().includes('applica') ||
+      (b.textContent ?? '').toLowerCase().includes('apply')
+    ) as HTMLButtonElement;
+    applyBtn.click();
+    fixture.detectChanges();
+
+    expect(spy).toHaveBeenCalledWith({
+      name: 'Alzate al cavo basso',
+      saveToPlan: true,
+    });
+  });
+
+  it('renames a variant inline inside the dropdown (#23)', () => {
+    const spy = vi.spyOn(component.variantRenamed, 'emit');
+    fixture.componentRef.setInput('availableVariants', ['Ai cavi', 'Ai manubri']);
+    fixture.detectChanges();
+
+    (root.querySelector('[data-testid="variant-select-trigger"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    const editBtns = root.querySelectorAll('[data-testid="variant-edit-btn"]');
+    (editBtns[0] as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    const renameInput = root.querySelector(
+      '[data-testid="variant-rename-input"]'
+    ) as HTMLInputElement;
+    expect(renameInput).not.toBeNull();
+    expect(renameInput.value).toBe('Ai cavi');
+
+    renameInput.value = 'Cavo basso singolo';
+    renameInput.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    (root.querySelector('[data-testid="variant-rename-save"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    expect(spy).toHaveBeenCalledWith({
+      oldName: 'Ai cavi',
+      newName: 'Cavo basso singolo',
+    });
+    expect(root.querySelector('[data-testid="variant-rename-row"]')).toBeNull();
+  });
+
+  it('deletes a variant with inline confirmation inside the dropdown (#23)', () => {
+    const spy = vi.spyOn(component.variantDeleted, 'emit');
+    fixture.componentRef.setInput('availableVariants', ['Ai cavi', 'Ai manubri']);
+    fixture.detectChanges();
+
+    (root.querySelector('[data-testid="variant-select-trigger"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    const deleteBtns = root.querySelectorAll('[data-testid="variant-delete-btn"]');
+    (deleteBtns[1] as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    const confirmBtn = root.querySelector(
+      '[data-testid="variant-delete-confirm"]'
+    ) as HTMLButtonElement;
+    expect(confirmBtn).not.toBeNull();
+    confirmBtn.click();
+    fixture.detectChanges();
+
+    expect(spy).toHaveBeenCalledWith('Ai manubri');
+    expect(root.querySelector('[data-testid="variant-delete-confirm-row"]')).toBeNull();
+  });
 });

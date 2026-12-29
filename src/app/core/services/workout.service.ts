@@ -6,6 +6,7 @@ import {
   ExerciseHistorySummary,
   getExerciseVariants,
   NewSetLog,
+  normalizeVariantName,
   OfflineQueueItem,
   SessionExerciseLog,
   SetLog,
@@ -22,6 +23,7 @@ const WORKOUTS_CACHE_STORAGE_KEY = 'fittracker_workouts_cache_v1';
 const OFFLINE_QUEUE_STORAGE_KEY = 'fittracker_offline_queue';
 export const SELECTED_WORKOUT_STORAGE_KEY = 'fittracker_selected_workout_id_v1';
 export const EXERCISE_VARIANTS_CACHE_KEY = 'fittracker_exercise_variants_v1';
+export const HIDDEN_VARIANTS_CACHE_KEY = 'fittracker_deleted_variants_v1';
 export const SESSION_EXERCISE_LOGS_CACHE_KEY = 'fittracker_session_exercise_logs_v1';
 export const SET_ACTUAL_REST_CACHE_KEY = 'fittracker_set_actual_rest_v1';
 
@@ -407,14 +409,19 @@ export class WorkoutService {
     const logsByKey = new Map<string, SetLog[]>();
     const latestSessionByKey = new Map<string, string>();
     const knownVariantsByExercise = new Map<string, string[]>();
+    const hiddenVariantsCache = this.readHiddenVariantsCache();
 
     for (const log of logs) {
       const variantName = log.variant_name?.trim() ? log.variant_name.trim() : null;
       if (variantName) {
-        const list = knownVariantsByExercise.get(log.exercise_id) ?? [];
-        if (!list.some((v) => v.toLowerCase() === variantName.toLowerCase())) {
-          list.push(variantName);
-          knownVariantsByExercise.set(log.exercise_id, list);
+        const hiddenForEx = hiddenVariantsCache[log.exercise_id] ?? [];
+        const isHidden = hiddenForEx.includes(variantName.toLowerCase());
+        if (!isHidden) {
+          const list = knownVariantsByExercise.get(log.exercise_id) ?? [];
+          if (!list.some((v) => v.toLowerCase() === variantName.toLowerCase())) {
+            list.push(variantName);
+            knownVariantsByExercise.set(log.exercise_id, list);
+          }
         }
       }
 
@@ -505,6 +512,7 @@ export class WorkoutService {
       nextVariants = getExerciseVariants(primaryName, [...cached, cleaned]);
     }
     this.saveExerciseVariantsCache(exerciseId, nextVariants);
+    this.updateHiddenVariantsCache(exerciseId, { remove: [cleaned] });
 
     if (!this.isOnline()) {
       return false;
@@ -522,6 +530,153 @@ export class WorkoutService {
         return false;
       }
       return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async renameExerciseVariant(
+    exerciseId: string,
+    oldName: string,
+    newName: string
+  ): Promise<boolean> {
+    const cleanedOld = oldName.trim().replace(/\s+/g, ' ');
+    let primaryName = '';
+    for (const w of this.workouts()) {
+      const found = w.exercises.find((ex) => ex.id === exerciseId);
+      if (found) {
+        primaryName = found.name;
+        break;
+      }
+    }
+    const cleanedNew = normalizeVariantName(primaryName, newName);
+    if (!cleanedOld || !cleanedNew || cleanedOld === cleanedNew) {
+      return false;
+    }
+
+    const oldLower = cleanedOld.toLowerCase();
+    let nextVariants: string[] = [];
+    this.workouts.update((list) =>
+      list.map((w) => ({
+        ...w,
+        exercises: w.exercises.map((ex) => {
+          if (ex.id !== exerciseId) {
+            return ex;
+          }
+          const replaced = (ex.variants ?? []).map((v) =>
+            v.trim().toLowerCase() === oldLower ? cleanedNew : v
+          );
+          if (!replaced.some((v) => v.trim().toLowerCase() === cleanedNew.toLowerCase())) {
+            replaced.push(cleanedNew);
+          }
+          nextVariants = getExerciseVariants(ex.name, replaced);
+          return { ...ex, variants: nextVariants };
+        }),
+      }))
+    );
+
+    if (nextVariants.length === 0) {
+      const cached = this.readExerciseVariantsCache()[exerciseId] ?? [];
+      const replaced = cached.map((v) =>
+        v.trim().toLowerCase() === oldLower ? cleanedNew : v
+      );
+      if (!replaced.some((v) => v.trim().toLowerCase() === cleanedNew.toLowerCase())) {
+        replaced.push(cleanedNew);
+      }
+      nextVariants = getExerciseVariants(primaryName, replaced);
+    }
+
+    this.saveExerciseVariantsCache(exerciseId, nextVariants);
+    this.updateHiddenVariantsCache(exerciseId, {
+      add: oldLower !== cleanedNew.toLowerCase() ? [cleanedOld] : [],
+      remove: [cleanedNew],
+    });
+
+    if (!this.isOnline()) {
+      return false;
+    }
+
+    try {
+      const { error } = await this.supabase
+        .from('exercises')
+        .update({ variants: nextVariants })
+        .eq('id', exerciseId);
+
+      // Best-effort history rename so logs stay attached to the renamed variant
+      try {
+        await this.supabase
+          .from('set_logs')
+          .update({ variant_name: cleanedNew })
+          .eq('exercise_id', exerciseId)
+          .eq('variant_name', cleanedOld);
+      } catch {
+        // Ignore if variant_name column is missing or offline
+      }
+      try {
+        await this.supabase
+          .from('session_exercise_logs')
+          .update({ selected_variant: cleanedNew })
+          .eq('exercise_id', exerciseId)
+          .eq('selected_variant', cleanedOld);
+      } catch {
+        // Ignore if session_exercise_logs table is missing
+      }
+
+      return !error;
+    } catch {
+      return false;
+    }
+  }
+
+  async deleteExerciseVariant(
+    exerciseId: string,
+    variantName: string
+  ): Promise<boolean> {
+    const cleaned = variantName.trim().replace(/\s+/g, ' ');
+    if (!cleaned) {
+      return false;
+    }
+
+    const targetLower = cleaned.toLowerCase();
+    let nextVariants: string[] = [];
+    let matchedExercise = false;
+
+    this.workouts.update((list) =>
+      list.map((w) => ({
+        ...w,
+        exercises: w.exercises.map((ex) => {
+          if (ex.id !== exerciseId) {
+            return ex;
+          }
+          matchedExercise = true;
+          nextVariants = (ex.variants ?? []).filter(
+            (v) => v.trim().toLowerCase() !== targetLower
+          );
+          return { ...ex, variants: nextVariants };
+        }),
+      }))
+    );
+
+    if (!matchedExercise) {
+      const cached = this.readExerciseVariantsCache()[exerciseId] ?? [];
+      nextVariants = cached.filter(
+        (v) => v.trim().toLowerCase() !== targetLower
+      );
+    }
+
+    this.saveExerciseVariantsCache(exerciseId, nextVariants);
+    this.updateHiddenVariantsCache(exerciseId, { add: [cleaned] });
+
+    if (!this.isOnline()) {
+      return false;
+    }
+
+    try {
+      const { error } = await this.supabase
+        .from('exercises')
+        .update({ variants: nextVariants })
+        .eq('id', exerciseId);
+      return !error;
     } catch {
       return false;
     }
@@ -2224,6 +2379,52 @@ export class WorkoutService {
       const cache = this.readExerciseVariantsCache();
       cache[exerciseId] = variants;
       localStorage.setItem(EXERCISE_VARIANTS_CACHE_KEY, JSON.stringify(cache));
+    } catch {
+      // Ignore quota errors
+    }
+  }
+
+  private readHiddenVariantsCache(): Record<string, string[]> {
+    if (typeof localStorage === 'undefined') {
+      return {};
+    }
+    try {
+      const raw = localStorage.getItem(HIDDEN_VARIANTS_CACHE_KEY);
+      if (!raw) {
+        return {};
+      }
+      const parsed = JSON.parse(raw) as unknown;
+      return typeof parsed === 'object' && parsed !== null
+        ? (parsed as Record<string, string[]>)
+        : {};
+    } catch {
+      return {};
+    }
+  }
+
+  private updateHiddenVariantsCache(
+    exerciseId: string,
+    opts: { add?: string[]; remove?: string[] }
+  ): void {
+    if (typeof localStorage === 'undefined') {
+      return;
+    }
+    try {
+      const cache = this.readHiddenVariantsCache();
+      const set = new Set(
+        (cache[exerciseId] ?? []).map((v) => v.trim().toLowerCase())
+      );
+      for (const rem of opts.remove ?? []) {
+        set.delete(rem.trim().toLowerCase());
+      }
+      for (const add of opts.add ?? []) {
+        const key = add.trim().toLowerCase();
+        if (key) {
+          set.add(key);
+        }
+      }
+      cache[exerciseId] = Array.from(set);
+      localStorage.setItem(HIDDEN_VARIANTS_CACHE_KEY, JSON.stringify(cache));
     } catch {
       // Ignore quota errors
     }
