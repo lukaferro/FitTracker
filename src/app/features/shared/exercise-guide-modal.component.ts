@@ -24,14 +24,14 @@ import { I18nService } from './i18n.service';
   template: `
     @if (active(); as ex) {
       <div
-        class="fixed inset-0 z-50 flex items-end justify-center bg-black/80 p-3 backdrop-blur-md sm:items-center sm:p-4"
+        class="fixed inset-0 z-[70] flex items-center justify-center bg-black/80 px-3 pt-[calc(env(safe-area-inset-top)+0.75rem)] pb-[calc(env(safe-area-inset-bottom)+0.75rem)] backdrop-blur-md sm:p-4"
         role="dialog"
         aria-modal="true"
         [attr.aria-label]="displayTitle(ex.n)"
         (click)="closed.emit()"
       >
         <div
-          class="flex max-h-[90dvh] w-full max-w-md flex-col overflow-hidden rounded-md border border-primary/60 bg-surface-container shadow-[0_0_36px_rgba(6,182,212,0.28)]"
+          class="flex max-h-[88dvh] w-full max-w-md flex-col overflow-hidden rounded-md border border-primary/60 bg-surface-container shadow-[0_0_36px_rgba(6,182,212,0.28)]"
           (click)="$event.stopPropagation()"
         >
           <!-- Header -->

@@ -23,7 +23,6 @@ import {
   SetRestorationMeta,
 } from '../../core/models';
 import { ExerciseCatalogService } from '../../core/services/exercise-catalog.service';
-import { ExerciseGuideModalComponent } from '../shared/exercise-guide-modal.component';
 import { I18nService } from '../shared/i18n.service';
 
 export interface SetFieldChangeEvent {
@@ -43,9 +42,13 @@ export interface LegacyVariantMigrationEvent {
   variants: string[];
 }
 
+export interface ExerciseGuideRequestEvent {
+  exercise: Exercise;
+  catalogEntry: CompactCatalogExercise;
+}
+
 @Component({
   selector: 'app-exercise-card',
-  imports: [ExerciseGuideModalComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <article
@@ -153,7 +156,7 @@ export interface LegacyVariantMigrationEvent {
             <button
               type="button"
               data-testid="exercise-guide-btn"
-              (click)="guideModalOpen.set(true)"
+              (click)="openGuide()"
               class="spring-interact inline-flex min-h-10 items-center gap-1 rounded-sm border border-tertiary/50 bg-tertiary-container/30 px-2.5 font-mono text-[10px] font-semibold text-tertiary uppercase hover:border-tertiary"
             >
               <span class="material-symbols-outlined text-[15px]" aria-hidden="true">
@@ -734,15 +737,6 @@ export interface LegacyVariantMigrationEvent {
         }
       </div>
     </article>
-
-    @if (guideModalOpen() && matchedCatalogEntry(); as entry) {
-      <app-exercise-guide-modal
-        [exercise]="entry"
-        [canPickVariant]="true"
-        (closed)="guideModalOpen.set(false)"
-        (variantPicked)="onCatalogVariantPicked($event)"
-      />
-    }
   `,
 })
 export class ExerciseCardComponent {
@@ -778,6 +772,7 @@ export class ExerciseCardComponent {
   readonly moveUp = output<void>();
   readonly moveDown = output<void>();
   readonly suggestionApplied = output<string>();
+  readonly guideRequested = output<ExerciseGuideRequestEvent>();
 
   protected readonly notesExpanded = signal(false);
   protected readonly noteEditorOpen = signal(false);
@@ -789,7 +784,6 @@ export class ExerciseCardComponent {
   protected readonly inlinePrimaryName = signal('');
   protected readonly inlineVariants = signal<string[]>([]);
   protected readonly isCelebrating = signal(false);
-  protected readonly guideModalOpen = signal(false);
 
   protected readonly matchedCatalogEntry = computed<CompactCatalogExercise | null>(() => {
     if (!this.catalogService.isLoaded()) {
@@ -1093,10 +1087,14 @@ export class ExerciseCardComponent {
     return formatCatalogExerciseTitle(name);
   }
 
-  protected onCatalogVariantPicked(picked: CompactCatalogExercise): void {
-    this.guideModalOpen.set(false);
-    this.adHocVariantInput.set(formatCatalogExerciseTitle(picked.n));
-    this.saveAdHocToPlan.set(true);
-    this.showAdHocVariantForm.set(true);
+  protected openGuide(): void {
+    const match = this.matchedCatalogEntry();
+    if (!match) {
+      return;
+    }
+    this.guideRequested.emit({
+      exercise: this.exercise(),
+      catalogEntry: match,
+    });
   }
 }

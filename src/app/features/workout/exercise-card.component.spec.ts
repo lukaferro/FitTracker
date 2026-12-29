@@ -1,6 +1,7 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ActiveSetRow, Exercise } from '../../core/models';
+import { ExerciseCatalogService } from '../../core/services/exercise-catalog.service';
 import { ExerciseCardComponent } from './exercise-card.component';
 
 function makeExercise(overrides: Partial<Exercise> = {}): Exercise {
@@ -127,5 +128,40 @@ describe('ExerciseCardComponent variant select dropdown (#21)', () => {
 
     expect(root.querySelector('[data-testid="variant-select-trigger"]')).toBeNull();
     expect(root.querySelector('[data-testid="variant-add-inline"]')).not.toBeNull();
+  });
+
+  it('emits guideRequested instead of rendering the guide modal inside the card (#22)', () => {
+    const catalog = TestBed.inject(ExerciseCatalogService);
+    const catalogEntry = {
+      id: '0334',
+      n: 'dumbbell lateral raise',
+      c: 'shoulders',
+      e: 'dumbbell',
+      t: 'delts',
+      s: ['traps'],
+      m: '0334.gif',
+      i: '0334.jpg',
+      it: ['Alza i manubri lateralmente.'],
+      en: ['Raise dumbbells laterally.'],
+    };
+    catalog.setCatalogForTesting([catalogEntry]);
+
+    const spy = vi.spyOn(component.guideRequested, 'emit');
+    fixture.detectChanges();
+
+    const guideBtn = root.querySelector(
+      '[data-testid="exercise-guide-btn"]'
+    ) as HTMLButtonElement | null;
+    expect(guideBtn).not.toBeNull();
+
+    guideBtn!.click();
+    fixture.detectChanges();
+
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(spy).toHaveBeenCalledWith({
+      exercise: makeExercise(),
+      catalogEntry,
+    });
+    expect(root.querySelector('app-exercise-guide-modal')).toBeNull();
   });
 });

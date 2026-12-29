@@ -13,9 +13,11 @@ import {
   ActiveSetRow,
   buildRestoredSetRows,
   buildVariantKey,
+  type CompactCatalogExercise,
   computeNextSetSuggestion,
   Exercise,
   ExerciseHistorySummary,
+  formatCatalogExerciseTitle,
   getExerciseVariants,
   normalizeVariantName,
   SessionExerciseLog,
@@ -32,11 +34,13 @@ import { TimerService } from '../../core/services/timer.service';
 import { UserPreferencesService } from '../../core/services/user-preferences.service';
 import { WorkoutService } from '../../core/services/workout.service';
 import { HistoryService } from '../history/history.service';
+import { ExerciseGuideModalComponent } from '../shared/exercise-guide-modal.component';
 import { I18nService } from '../shared/i18n.service';
 import { computeSessionXp } from '../shared/rpg-stats.util';
 import {
   AdHocVariantEvent,
   ExerciseCardComponent,
+  ExerciseGuideRequestEvent,
   LegacyVariantMigrationEvent,
   SetFieldChangeEvent,
 } from './exercise-card.component';
@@ -51,7 +55,11 @@ interface SessionPersonalRecord {
 
 @Component({
   selector: 'app-active-workout',
-  imports: [ExerciseCardComponent, RestTimerBarComponent],
+  imports: [
+    ExerciseCardComponent,
+    RestTimerBarComponent,
+    ExerciseGuideModalComponent,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div
@@ -206,6 +214,7 @@ interface SessionPersonalRecord {
                   (moveUp)="moveExercise(ex.id, -1)"
                   (moveDown)="moveExercise(ex.id, 1)"
                   (suggestionApplied)="onApplySuggestion(ex.id, $event)"
+                  (guideRequested)="activeGuideContext.set($event)"
                 />
               </div>
             }
@@ -418,6 +427,15 @@ interface SessionPersonalRecord {
           </article>
         </div>
       }
+
+      @if (activeGuideContext(); as guideCtx) {
+        <app-exercise-guide-modal
+          [exercise]="guideCtx.catalogEntry"
+          [canPickVariant]="true"
+          (closed)="activeGuideContext.set(null)"
+          (variantPicked)="onCatalogVariantPicked(guideCtx.exercise, $event)"
+        />
+      }
     </div>
   `,
 })
@@ -522,6 +540,7 @@ export class ActiveWorkoutComponent implements OnInit {
   protected readonly isLoading = signal(true);
   protected readonly loadError = signal<string | null>(null);
   protected readonly showFinishModal = signal(false);
+  protected readonly activeGuideContext = signal<ExerciseGuideRequestEvent | null>(null);
   protected readonly isCompleting = signal(false);
   protected readonly sessionNotes = signal('');
 
@@ -930,6 +949,17 @@ export class ActiveWorkoutComponent implements OnInit {
     }
 
     this.onVariantSelected(exercise, normalized);
+  }
+
+  protected onCatalogVariantPicked(
+    exercise: Exercise,
+    picked: CompactCatalogExercise
+  ): void {
+    this.activeGuideContext.set(null);
+    this.onAdHocVariantAdded(exercise, {
+      name: formatCatalogExerciseTitle(picked.n),
+      saveToPlan: true,
+    });
   }
 
   protected onExerciseNoteChanged(exerciseId: string, note: string): void {
