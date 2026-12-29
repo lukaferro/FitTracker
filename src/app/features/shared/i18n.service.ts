@@ -309,7 +309,7 @@ const TRANSLATIONS = {
     'stats.permLiveUpdates': 'Notifiche Live / Now Bar',
     'stats.permBattery': 'Batteria senza limiti',
     'stats.permBatteryHint': 'Su Samsung: Impostazioni → Batteria → Limiti uso in background → "Non mettere mai in stop le app" e aggiungi FitTracker, altrimenti i promemoria possono non arrivare.',
-    'stats.permLiveUpdatesHint': 'Su Samsung attiva anche: Impostazioni → Schermata di blocco e AOD → Now Bar → Notifiche live (e in Opzioni sviluppatore: "Notifiche live per tutte le app").',
+    'stats.permLiveUpdatesHint': 'Su Samsung: attiva "Gestisci categorie di notifica per ciascuna app" in Impostazioni → Notifiche → Impostazioni avanzate per i controlli schermata di blocco. Per la Now Bar su app terze Samsung richiede Opzioni sviluppatore → "Notifiche live per tutte le app".',
     'stats.permFullScreen': 'Schermo intero',
     'stats.permFix': 'Attiva',
 
@@ -679,7 +679,7 @@ const TRANSLATIONS = {
     'stats.permLiveUpdates': 'Live Updates / Now Bar',
     'stats.permBattery': 'Unrestricted battery',
     'stats.permBatteryHint': 'On Samsung: Settings → Battery → Background usage limits → "Never sleeping apps" and add FitTracker, otherwise reminders may not arrive.',
-    'stats.permLiveUpdatesHint': 'On Samsung also enable: Settings → Lock screen and AOD → Now Bar → Live notifications (and in Developer options: "Live notifications for all apps").',
+    'stats.permLiveUpdatesHint': 'On Samsung: enable "Manage notification categories for each app" in Settings → Notifications → Advanced settings for lock-screen controls. For third-party Now Bar pills, Samsung requires Developer options → "Live notifications for all apps".',
     'stats.permFullScreen': 'Full-screen alarm',
     'stats.permFix': 'Enable',
 

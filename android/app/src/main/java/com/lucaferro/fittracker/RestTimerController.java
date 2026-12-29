@@ -9,22 +9,23 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.os.Build;
-import android.os.Bundle;
 import android.os.PowerManager;
+import android.os.SystemClock;
+import android.view.View;
+import android.widget.RemoteViews;
 import androidx.core.app.NotificationManagerCompat;
 import androidx.core.content.ContextCompat;
 import com.getcapacitor.JSObject;
-import java.time.Duration;
-import java.time.Instant;
 import java.util.Locale;
 
 final class RestTimerController {
 
-    static final String CHANNEL_ONGOING = "fittracker_rest_timer_live_v4";
+    static final String CHANNEL_ONGOING = "fittracker_rest_timer_live_v5";
     static final String CHANNEL_FINISHED = "fittracker_rest_timer_alarm_v4";
     private static final String LEGACY_CHANNEL_ONGOING = "fittracker_rest_timer_ongoing";
     private static final String LEGACY_CHANNEL_ONGOING_V2 = "fittracker_rest_timer_ongoing_v2";
     private static final String LEGACY_CHANNEL_ONGOING_V3 = "fittracker_rest_timer_live_v3";
+    private static final String LEGACY_CHANNEL_ONGOING_V4 = "fittracker_rest_timer_live_v4";
     private static final String LEGACY_CHANNEL_FINISHED = "fittracker_rest_timer_finished";
     private static final String LEGACY_CHANNEL_FINISHED_V2 = "fittracker_rest_timer_finished_v2";
     private static final String LEGACY_CHANNEL_FINISHED_V3 = "fittracker_rest_timer_alarm_v3";
@@ -359,6 +360,7 @@ final class RestTimerController {
         nm.deleteNotificationChannel(LEGACY_CHANNEL_ONGOING);
         nm.deleteNotificationChannel(LEGACY_CHANNEL_ONGOING_V2);
         nm.deleteNotificationChannel(LEGACY_CHANNEL_ONGOING_V3);
+        nm.deleteNotificationChannel(LEGACY_CHANNEL_ONGOING_V4);
         nm.deleteNotificationChannel(LEGACY_CHANNEL_FINISHED);
         nm.deleteNotificationChannel(LEGACY_CHANNEL_FINISHED_V2);
         nm.deleteNotificationChannel(LEGACY_CHANNEL_FINISHED_V3);
@@ -393,12 +395,10 @@ final class RestTimerController {
     }
 
     /**
-     * Native Samsung One UI Live Updates notification (Issue #6):
-     * - NO RemoteViews (`setCustomContentView` / `setCustomBigContentView`)
-     * - NO `ProgressStyle` / `setProgress` (removes the detached empty track line)
-     * - NO `setColorized(true)`
-     * - On API 37+: uses `Notification.MetricStyle` + `TimeDifference` for jumbo native countdown digits.
-     * - On API <= 36: places padded `MM:SS` in `contentTitle` / `BigTextStyle` + system chronometer for live pill/Now Bar.
+     * Single large centered countdown timer notification (Issue #6):
+     * - Disables the duplicate small system header chronometer (`setShowWhen(false)`, `setUsesChronometer(false)`).
+     * - Uses `DecoratedCustomViewStyle` with a centered `Chronometer` so the countdown ticks natively in SystemUI
+     *   with zero per-second app wakeups and keeps the 3 native quick actions (Pause/Resume, +15s, Skip).
      */
     static Notification buildOngoingNotification(Context context, RestTimerStore.State state) {
         ensureChannels(context);
@@ -420,84 +420,50 @@ final class RestTimerController {
             : (int) Math.max(0L, (remMs + 999L) / 1000L);
 
         String formattedCountdown = formatMinutesSecondsPadded(remSecs);
-        String shortChipTime = formatMinutesSeconds(remSecs);
         int accentColor = (state.paused || remMs <= 5_000L) ? 0xFFF59E0B : 0xFF22D3EE;
+
+        RemoteViews views = new RemoteViews(
+            context.getPackageName(),
+            R.layout.notification_rest_timer_centered
+        );
+        views.setTextViewText(R.id.notif_timer_exercise, exerciseSubtitle);
+
+        if (!state.paused && state.endsAt > 0L) {
+            long chronometerBase = SystemClock.elapsedRealtime() + remMs;
+            views.setViewVisibility(R.id.notif_timer_chronometer, View.VISIBLE);
+            views.setViewVisibility(R.id.notif_timer_paused_text, View.GONE);
+            views.setChronometer(R.id.notif_timer_chronometer, chronometerBase, null, true);
+            views.setChronometerCountDown(R.id.notif_timer_chronometer, true);
+            views.setTextColor(R.id.notif_timer_chronometer, accentColor);
+        } else {
+            views.setViewVisibility(R.id.notif_timer_chronometer, View.GONE);
+            views.setViewVisibility(R.id.notif_timer_paused_text, View.VISIBLE);
+            views.setTextViewText(
+                R.id.notif_timer_paused_text,
+                formattedCountdown + " · " + state.labelPausedPrefix
+            );
+            views.setTextColor(R.id.notif_timer_paused_text, 0xFFF59E0B);
+        }
 
         Notification.Builder builder = new Notification.Builder(context, CHANNEL_ONGOING)
             .setSmallIcon(R.drawable.ic_stat_dumbbell)
             .setColor(accentColor)
+            .setContentTitle(exerciseSubtitle)
+            .setContentText(
+                !state.paused
+                    ? formattedCountdown
+                    : formattedCountdown + " · " + state.labelPausedPrefix
+            )
             .setOngoing(true)
             .setOnlyAlertOnce(true)
+            .setShowWhen(false)
+            .setUsesChronometer(false)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setCategory(Notification.CATEGORY_STOPWATCH)
+            .setStyle(new Notification.DecoratedCustomViewStyle())
+            .setCustomContentView(views)
+            .setCustomBigContentView(views)
             .setContentIntent(buildOpenWorkoutPendingIntent(context, state));
-
-        if (!state.paused && state.endsAt > 0L) {
-            builder
-                .setWhen(state.endsAt)
-                .setShowWhen(true)
-                .setUsesChronometer(true)
-                .setChronometerCountDown(true);
-        } else {
-            builder
-                .setShowWhen(false)
-                .setUsesChronometer(false);
-        }
-
-        if (Build.VERSION.SDK_INT >= 36) {
-            builder.setRequestPromotedOngoing(true);
-            Bundle extras = new Bundle();
-            extras.putBoolean("android.requestPromotedOngoing", true);
-            builder.addExtras(extras);
-
-            if (state.paused) {
-                builder.setShortCriticalText(shortChipTime);
-            }
-        }
-
-        if (Build.VERSION.SDK_INT >= 37) {
-            builder.setContentTitle(exerciseSubtitle);
-            builder.setContentText(!state.paused ? state.labelRunningSubtitle : state.labelPausedPrefix);
-
-            Notification.Metric.TimeDifference timerMetric = !state.paused && state.endsAt > 0L
-                ? Notification.Metric.TimeDifference.forTimer(
-                    Instant.ofEpochMilli(state.endsAt),
-                    Notification.Metric.TimeDifference.FORMAT_CHRONOMETER
-                )
-                : Notification.Metric.TimeDifference.forPausedTimer(
-                    Duration.ofSeconds(remSecs),
-                    Notification.Metric.TimeDifference.FORMAT_CHRONOMETER
-                );
-
-            String metricLabel = truncateLabel(
-                !state.paused ? state.labelFallbackTitle : state.labelPausedPrefix,
-                10
-            );
-            Notification.MetricStyle metricStyle = new Notification.MetricStyle()
-                .addMetric(new Notification.Metric(timerMetric, metricLabel))
-                .setCriticalMetric(0);
-            builder.setStyle(metricStyle);
-        } else {
-            String heroTitle = !state.paused
-                ? formattedCountdown
-                : formattedCountdown + " · " + state.labelPausedPrefix;
-            builder.setContentTitle(heroTitle);
-            builder.setContentText(exerciseSubtitle);
-            builder.setStyle(
-                new Notification.BigTextStyle()
-                    .setBigContentTitle(heroTitle)
-                    .bigText(exerciseSubtitle)
-            );
-
-            if (Build.VERSION.SDK_INT < 36) {
-                Bundle samsungExtras = new Bundle();
-                samsungExtras.putInt("android.ongoingActivityNoti.style", 1);
-                samsungExtras.putString("android.ongoingActivityNoti.primaryInfo", heroTitle);
-                samsungExtras.putString("android.ongoingActivityNoti.secondaryInfo", exerciseSubtitle);
-                samsungExtras.putString("android.ongoingActivityNoti.chipExpandedText", shortChipTime);
-                builder.addExtras(samsungExtras);
-            }
-        }
 
         // Native quick actions: Pause/Resume, +15s, Skip
         if (!state.paused) {

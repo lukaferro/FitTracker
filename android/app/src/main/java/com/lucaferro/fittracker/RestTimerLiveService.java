@@ -189,21 +189,12 @@ public class RestTimerLiveService extends Service {
             return;
         }
 
-        long delayMs;
-        if (Build.VERSION.SDK_INT >= 37) {
-            // MetricStyle ticks natively inside SystemUI; only wake once at 5s remaining for cyan -> amber switch.
-            if (remMs <= 5_000L) {
-                return;
-            }
-            delayMs = Math.max(250L, remMs - 5_000L);
-        } else {
-            PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
-            if (pm != null && !pm.isInteractive()) {
-                // Pause updates while screen is off; ACTION_SCREEN_ON will resume immediately.
-                return;
-            }
-            delayMs = Math.max(200L, (remMs % 1000L) + 25L);
+        // RemoteViews Chronometer ticks natively in SystemUI on all API levels;
+        // only wake once at 5s remaining to switch cyan -> amber.
+        if (remMs <= 5_000L) {
+            return;
         }
+        long delayMs = Math.max(250L, remMs - 5_000L);
 
         tickRunnable = () -> {
             tickRunnable = null;
